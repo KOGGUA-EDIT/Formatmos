@@ -69,8 +69,10 @@ pub mod shape {
     pub const LG: u8 = 16;
     /// 20 px — buttons, switches, sliders.
     pub const XL: u8 = 20;
-    /// 28 px — cards, dialogs.
-    pub const CARD: u8 = 28;
+    /// 28 px — dialogs, bottom sheets.
+    pub const DIALOG: u8 = 28;
+    /// 12 px — M3 standard cards.
+    pub const CARD: u8 = 12;
 
     /// A corner radius from a token.
     #[must_use]
@@ -943,10 +945,7 @@ pub enum CardKind {
     Outlined,
 }
 
-/// Wraps `add_contents` in a 28 px radius card with 24 px padding.
-///
-/// The returned [`egui::InnerResponse`] keeps the closure's value, so callers
-/// can read state (for example a button click) without a `let mut` dance.
+/// Wraps `add_contents` in a 12 dp radius M3 card with 16 dp padding.
 pub fn card<R>(
     ui: &mut egui::Ui,
     palette: &Palette,
@@ -954,7 +953,7 @@ pub fn card<R>(
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::InnerResponse<R> {
     let frame = egui::Frame::NONE
-        .inner_margin(Margin::same(24))
+        .inner_margin(Margin::same(16))
         .corner_radius(shape::radius(shape::CARD));
     let frame = match kind {
         CardKind::Filled => frame.fill(palette.surface_container),
@@ -966,9 +965,7 @@ pub fn card<R>(
                 spread: 0,
                 color: Palette::alpha(palette.shadow, 0.20),
             }),
-        CardKind::Outlined => frame
-            .fill(palette.surface)
-            .stroke(Stroke::new(1.0_f32, palette.outline_variant)),
+        CardKind::Outlined => frame.fill(palette.surface_container_low),
     };
     frame.show(ui, add_contents)
 }

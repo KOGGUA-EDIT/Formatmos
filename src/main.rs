@@ -1,7 +1,6 @@
 //! Formatmos — a Material 3 Expressive media converter for Windows.
 
-// The M3 kit carries a few variants the five pages do not use yet; keeping
-// them documented beats deleting the shared design system by hand.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(dead_code)]
 
 mod app;
@@ -15,8 +14,10 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Formatmos")
-            .with_inner_size([1280.0, 880.0])
-            .with_min_inner_size([1060.0, 700.0])
+            .with_inner_size([1240.0, 840.0])
+            .with_min_inner_size([560.0, 520.0])
+            .with_decorations(false)
+            .with_transparent(true)
             .with_icon(std::sync::Arc::new(app_icon())),
         centered: true,
         ..Default::default()
@@ -46,7 +47,6 @@ fn app_icon() -> egui::IconData {
             let px = x as f32 + 0.5;
             let py = y as f32 + 0.5;
             if inside_round_rect(px, py, SIZE as f32, radius) {
-                // Subtle vertical gradient from #9B72FF to #6D3BE0.
                 let mix = py / SIZE as f32;
                 let r = (155.0 + (109.0 - 155.0) * mix).round() as u8;
                 let g = (114.0 + (59.0 - 114.0) * mix).round() as u8;
@@ -56,7 +56,6 @@ fn app_icon() -> egui::IconData {
         }
     }
 
-    // Upper arrow: shaft rightwards, head on the right.
     for x in 16..46 {
         for y in 24..28 {
             put(&mut rgba, x, y, [255, 255, 255, 255]);
@@ -69,7 +68,6 @@ fn app_icon() -> egui::IconData {
             }
         }
     }
-    // Lower arrow: shaft leftwards, head on the left.
     for x in 18..48 {
         for y in 38..42 {
             put(&mut rgba, x, y, [255, 255, 255, 255]);

@@ -1,10 +1,12 @@
 //! Output presets and their ffmpeg argument lists.
 //!
-//! Every preset is a closed enum so the UI can render it as a chip grid and
+//! Every preset is a closed enum so the UI can render it cleanly and
 //! the engine can build arguments without stringly-typed mistakes. Arguments
 //! are returned as plain `String`s; the first one is never the program name.
 
 use std::path::Path;
+
+use crate::core::HwAccel;
 
 // ---------------------------------------------------------------- video ----
 
@@ -20,11 +22,13 @@ pub enum Container {
     WebM,
     /// QuickTime — editing intermediates such as ProRes.
     Mov,
+    /// Animated GIF.
+    Gif,
 }
 
 impl Container {
     /// Dropdown order.
-    pub const ALL: [Self; 4] = [Self::Mp4, Self::Mkv, Self::WebM, Self::Mov];
+    pub const ALL: [Self; 5] = [Self::Mp4, Self::Mkv, Self::WebM, Self::Mov, Self::Gif];
 
     /// Dropdown label.
     #[must_use]
@@ -34,6 +38,7 @@ impl Container {
             Self::Mkv => "MKV",
             Self::WebM => "WebM",
             Self::Mov => "MOV",
+            Self::Gif => "GIF 动图",
         }
     }
 
@@ -45,6 +50,7 @@ impl Container {
             Self::Mkv => "mkv",
             Self::WebM => "webm",
             Self::Mov => "mov",
+            Self::Gif => "gif",
         }
     }
 
@@ -54,6 +60,7 @@ impl Container {
             Self::Mkv => VideoCodec::H265,
             Self::WebM => VideoCodec::Vp9,
             Self::Mov => VideoCodec::ProRes,
+            Self::Gif => VideoCodec::H264,
         }
     }
 }
@@ -72,16 +79,19 @@ pub enum VideoCodec {
     Av1,
     /// Apple ProRes 422 HQ.
     ProRes,
+    /// Lossless stream copy (remux only).
+    Copy,
 }
 
 impl VideoCodec {
     /// Dropdown order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::H264,
         Self::H265,
         Self::Vp9,
         Self::Av1,
         Self::ProRes,
+        Self::Copy,
     ];
 
     /// Dropdown label.
@@ -93,12 +103,16 @@ impl VideoCodec {
             Self::Vp9 => "VP9",
             Self::Av1 => "AV1",
             Self::ProRes => "ProRes",
+            Self::Copy => "流复制（无损换封装）",
         }
     }
 
     /// Whether this codec can live in `container`.
     #[must_use]
     pub fn fits(self, container: Container) -> bool {
+        if matches!(container, Container::Gif) {
+            return true;
+        }
         match self {
             Self::H264 | Self::H265 => {
                 matches!(container, Container::Mp4 | Container::Mkv | Container::Mov)
@@ -108,6 +122,7 @@ impl VideoCodec {
                 matches!(container, Container::Mp4 | Container::Mkv | Container::WebM)
             }
             Self::ProRes => matches!(container, Container::Mov | Container::Mkv),
+            Self::Copy => matches!(container, Container::Mp4 | Container::Mkv | Container::Mov),
         }
     }
 
@@ -115,7 +130,7 @@ impl VideoCodec {
     #[must_use]
     pub fn preferred_container(self) -> Container {
         match self {
-            Self::H264 | Self::H265 => Container::Mp4,
+            Self::H264 | Self::H265 | Self::Copy => Container::Mp4,
             Self::Vp9 | Self::Av1 => Container::WebM,
             Self::ProRes => Container::Mov,
         }
@@ -124,13 +139,63 @@ impl VideoCodec {
     /// Whether the CRF slider matters.
     #[must_use]
     pub fn uses_quality(self) -> bool {
-        !matches!(self, Self::ProRes)
+        !matches!(self, Self::ProRes | Self::Copy)
     }
 
-    /// Whether NVENC can encode it.
+    /// Whether speed preset applies.
+    #[must_use]
+    pub fn uses_preset(self) -> bool {
+        matches!(self, Self::H264 | Self::H265)
+    }
+
+    /// Whether GPU hardware encoding can be used.
     #[must_use]
     pub fn supports_hardware(self) -> bool {
         matches!(self, Self::H264 | Self::H265)
+    }
+}
+
+/// Encoding speed vs compression efficiency preset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum EncodePreset {
+    Ultrafast,
+    Fast,
+    #[default]
+    Medium,
+    Slow,
+}
+
+impl EncodePreset {
+    pub const ALL: [Self; 4] = [Self::Ultrafast, Self::Fast, Self::Medium, Self::Slow];
+
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ultrafast => "极快",
+            Self::Fast => "快速",
+            Self::Medium => "均衡",
+            Self::Slow => "精细",
+        }
+    }
+
+    #[must_use]
+    fn x26x_name(self) -> &'static str {
+        match self {
+            Self::Ultrafast => "veryfast",
+            Self::Fast => "fast",
+            Self::Medium => "medium",
+            Self::Slow => "slow",
+        }
+    }
+
+    #[must_use]
+    fn nvenc_name(self) -> &'static str {
+        match self {
+            Self::Ultrafast => "p2",
+            Self::Fast => "p4",
+            Self::Medium => "p5",
+            Self::Slow => "p6",
+        }
     }
 }
 
@@ -164,15 +229,21 @@ impl VideoFormat {
     /// Changes the codec, repairing the container if it cannot hold it.
     pub fn set_codec(&mut self, codec: VideoCodec) {
         self.codec = codec;
-        if !codec.fits(self.container) {
+        if matches!(self.container, Container::Gif) {
+            self.container = codec.preferred_container();
+        } else if !codec.fits(self.container) {
             self.container = codec.preferred_container();
         }
     }
 
-    /// "MP4 · H.264".
+    /// "MP4 · H.264" or "GIF 动图".
     #[must_use]
     pub fn label(self) -> String {
-        format!("{} · {}", self.container.label(), self.codec.label())
+        if matches!(self.container, Container::Gif) {
+            "GIF 动图".to_owned()
+        } else {
+            format!("{} · {}", self.container.label(), self.codec.label())
+        }
     }
 
     /// Output extension, driven by the container.
@@ -184,13 +255,19 @@ impl VideoFormat {
     /// Whether quality is user-controlled.
     #[must_use]
     pub fn uses_quality(self) -> bool {
-        self.codec.uses_quality()
+        !matches!(self.container, Container::Gif) && self.codec.uses_quality()
     }
 
-    /// Whether NVENC can be used.
+    /// Whether speed preset is user-controlled.
+    #[must_use]
+    pub fn uses_preset(self) -> bool {
+        !matches!(self.container, Container::Gif) && self.codec.uses_preset()
+    }
+
+    /// Whether GPU encoding can be used.
     #[must_use]
     pub fn supports_hardware(self) -> bool {
-        self.codec.supports_hardware()
+        !matches!(self.container, Container::Gif) && self.codec.supports_hardware()
     }
 }
 
@@ -202,6 +279,8 @@ pub enum Resolution {
     Source,
     /// 2160 p.
     Uhd,
+    /// 1440 p.
+    Qhd,
     /// 1080 p.
     FullHd,
     /// 720 p.
@@ -212,9 +291,10 @@ pub enum Resolution {
 
 impl Resolution {
     /// Chip order.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Source,
         Self::Uhd,
+        Self::Qhd,
         Self::FullHd,
         Self::Hd,
         Self::Sd,
@@ -226,6 +306,7 @@ impl Resolution {
         match self {
             Self::Source => "原始",
             Self::Uhd => "2160p",
+            Self::Qhd => "1440p",
             Self::FullHd => "1080p",
             Self::Hd => "720p",
             Self::Sd => "480p",
@@ -238,6 +319,7 @@ impl Resolution {
         match self {
             Self::Source => None,
             Self::Uhd => Some(2160),
+            Self::Qhd => Some(1440),
             Self::FullHd => Some(1080),
             Self::Hd => Some(720),
             Self::Sd => Some(480),
@@ -257,11 +339,19 @@ pub enum FrameRate {
     Fps30,
     /// 24 fps.
     Fps24,
+    /// 15 fps (great for GIFs).
+    Fps15,
 }
 
 impl FrameRate {
     /// Chip order.
-    pub const ALL: [Self; 4] = [Self::Source, Self::Fps60, Self::Fps30, Self::Fps24];
+    pub const ALL: [Self; 5] = [
+        Self::Source,
+        Self::Fps60,
+        Self::Fps30,
+        Self::Fps24,
+        Self::Fps15,
+    ];
 
     /// Chip label.
     #[must_use]
@@ -271,6 +361,7 @@ impl FrameRate {
             Self::Fps60 => "60",
             Self::Fps30 => "30",
             Self::Fps24 => "24",
+            Self::Fps15 => "15",
         }
     }
 
@@ -282,6 +373,7 @@ impl FrameRate {
             Self::Fps60 => Some(60),
             Self::Fps30 => Some(30),
             Self::Fps24 => Some(24),
+            Self::Fps15 => Some(15),
         }
     }
 }
@@ -292,6 +384,8 @@ pub enum AudioTrack {
     /// Stream copy.
     #[default]
     Copy,
+    /// Re-encode to AAC 256 kbps.
+    Aac256,
     /// Re-encode to AAC 192 kbps.
     Aac192,
     /// Re-encode to AAC 128 kbps.
@@ -302,13 +396,20 @@ pub enum AudioTrack {
 
 impl AudioTrack {
     /// Chip order.
-    pub const ALL: [Self; 4] = [Self::Copy, Self::Aac192, Self::Aac128, Self::Mute];
+    pub const ALL: [Self; 5] = [
+        Self::Copy,
+        Self::Aac256,
+        Self::Aac192,
+        Self::Aac128,
+        Self::Mute,
+    ];
 
     /// Chip label.
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::Copy => "原样",
+            Self::Aac256 => "AAC 256",
             Self::Aac192 => "AAC 192",
             Self::Aac128 => "AAC 128",
             Self::Mute => "静音",
@@ -323,13 +424,15 @@ pub struct VideoSettings {
     pub format: VideoFormat,
     /// CRF / CQ value (lower is better).
     pub quality: u8,
+    /// Speed / efficiency preset.
+    pub preset: EncodePreset,
     /// Output size.
     pub resolution: Resolution,
     /// Output frame rate.
     pub fps: FrameRate,
     /// Audio handling.
     pub audio: AudioTrack,
-    /// Use NVENC when the format allows it.
+    /// Use GPU hardware encoding when allowed.
     pub hardware: bool,
 }
 
@@ -338,6 +441,7 @@ impl Default for VideoSettings {
         Self {
             format: VideoFormat::default(),
             quality: 23,
+            preset: EncodePreset::Medium,
             resolution: Resolution::Source,
             fps: FrameRate::Source,
             audio: AudioTrack::Copy,
@@ -347,36 +451,126 @@ impl Default for VideoSettings {
 }
 
 impl VideoSettings {
-    /// The ffmpeg argument list for one conversion.
+    /// The ffmpeg argument list for one conversion (using default global options).
     #[must_use]
     pub fn args(&self, input: &Path, output: &Path) -> Vec<String> {
-        let mut args = base_args(input, output);
+        self.args_with_options(input, output, HwAccel::Auto, true, &[])
+    }
+
+    /// Builds ffmpeg arguments with global engine preferences applied.
+    #[must_use]
+    pub fn args_with_options(
+        &self,
+        input: &Path,
+        output: &Path,
+        hw_accel: HwAccel,
+        preserve_metadata: bool,
+        extra_args: &[String],
+    ) -> Vec<String> {
+        let mut args = base_args(input);
+
+        // Animated GIF pipeline uses high-quality palettegen/paletteuse.
+        if matches!(self.format.container, Container::Gif) {
+            let fps = self.fps.value().unwrap_or(15);
+            let scale = match self.resolution.height() {
+                Some(h) => format!("scale=-2:{h}:flags=lanczos,"),
+                None => String::new(),
+            };
+            let vf = format!(
+                "fps={fps},{scale}split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer"
+            );
+            args.extend(["-vf".into(), vf, "-loop".into(), "0".into()]);
+            args.extend(extra_args.iter().cloned());
+            args.push(output.display().to_string());
+            return args;
+        }
+
         let quality = self.quality.to_string();
+        let use_hw = self.hardware && !matches!(hw_accel, HwAccel::CpuOnly);
 
         match self.format.codec {
+            VideoCodec::Copy => {
+                args.extend(["-c:v", "copy"].map(str::to_owned));
+            }
             VideoCodec::H264 => {
-                if self.hardware {
-                    args.extend(
-                        ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", &quality, "-pix_fmt", "yuv420p"]
+                if use_hw {
+                    match hw_accel {
+                        HwAccel::Qsv => args.extend(
+                            ["-c:v", "h264_qsv", "-global_quality", &quality, "-pix_fmt", "nv12"]
+                                .map(str::to_owned),
+                        ),
+                        HwAccel::Amf => args.extend(
+                            ["-c:v", "h264_amf", "-qp_i", &quality, "-qp_p", &quality]
+                                .map(str::to_owned),
+                        ),
+                        _ => args.extend(
+                            [
+                                "-c:v",
+                                "h264_nvenc",
+                                "-preset",
+                                self.preset.nvenc_name(),
+                                "-cq",
+                                &quality,
+                                "-pix_fmt",
+                                "yuv420p",
+                            ]
                             .map(str::to_owned),
-                    );
+                        ),
+                    }
                 } else {
                     args.extend(
-                        ["-c:v", "libx264", "-preset", "medium", "-crf", &quality, "-pix_fmt", "yuv420p"]
-                            .map(str::to_owned),
+                        [
+                            "-c:v",
+                            "libx264",
+                            "-preset",
+                            self.preset.x26x_name(),
+                            "-crf",
+                            &quality,
+                            "-pix_fmt",
+                            "yuv420p",
+                        ]
+                        .map(str::to_owned),
                     );
                 }
             }
             VideoCodec::H265 => {
-                if self.hardware {
-                    args.extend(
-                        ["-c:v", "hevc_nvenc", "-preset", "p5", "-cq", &quality, "-pix_fmt", "yuv420p"]
+                if use_hw {
+                    match hw_accel {
+                        HwAccel::Qsv => args.extend(
+                            ["-c:v", "hevc_qsv", "-global_quality", &quality, "-pix_fmt", "nv12"]
+                                .map(str::to_owned),
+                        ),
+                        HwAccel::Amf => args.extend(
+                            ["-c:v", "hevc_amf", "-qp_i", &quality, "-qp_p", &quality]
+                                .map(str::to_owned),
+                        ),
+                        _ => args.extend(
+                            [
+                                "-c:v",
+                                "hevc_nvenc",
+                                "-preset",
+                                self.preset.nvenc_name(),
+                                "-cq",
+                                &quality,
+                                "-pix_fmt",
+                                "yuv420p",
+                            ]
                             .map(str::to_owned),
-                    );
+                        ),
+                    }
                 } else {
                     args.extend(
-                        ["-c:v", "libx265", "-preset", "medium", "-crf", &quality, "-pix_fmt", "yuv420p"]
-                            .map(str::to_owned),
+                        [
+                            "-c:v",
+                            "libx265",
+                            "-preset",
+                            self.preset.x26x_name(),
+                            "-crf",
+                            &quality,
+                            "-pix_fmt",
+                            "yuv420p",
+                        ]
+                        .map(str::to_owned),
                     );
                 }
                 if matches!(self.format.container, Container::Mp4 | Container::Mov) {
@@ -407,17 +601,19 @@ impl VideoSettings {
             args.extend(["-movflags", "+faststart"].map(str::to_owned));
         }
 
-        let mut filters: Vec<String> = Vec::new();
-        if let Some(height) = self.resolution.height() {
-            filters.push(format!("scale=-2:{height}"));
-        }
-        if !filters.is_empty() {
-            args.push("-vf".into());
-            args.push(filters.join(","));
-        }
-        if let Some(fps) = self.fps.value() {
-            args.push("-r".into());
-            args.push(fps.to_string());
+        if !matches!(self.format.codec, VideoCodec::Copy) {
+            let mut filters: Vec<String> = Vec::new();
+            if let Some(height) = self.resolution.height() {
+                filters.push(format!("scale=-2:{height}"));
+            }
+            if !filters.is_empty() {
+                args.push("-vf".into());
+                args.push(filters.join(","));
+            }
+            if let Some(fps) = self.fps.value() {
+                args.push("-r".into());
+                args.push(fps.to_string());
+            }
         }
 
         match self.audio {
@@ -427,21 +623,24 @@ impl VideoSettings {
                 Container::Mov => args.extend(["-c:a", "pcm_s16le"].map(str::to_owned)),
                 _ => args.extend(["-c:a", "copy"].map(str::to_owned)),
             },
-            AudioTrack::Aac192 | AudioTrack::Aac128 => {
-                // AAC cannot live in WebM; the muxer rejects it, so use Opus.
+            AudioTrack::Aac256 | AudioTrack::Aac192 | AudioTrack::Aac128 => {
                 if matches!(self.format.container, Container::WebM) {
                     args.extend(["-c:a", "libopus", "-b:a", "128k"].map(str::to_owned));
                 } else {
-                    let bitrate = if matches!(self.audio, AudioTrack::Aac192) {
-                        "192k"
-                    } else {
-                        "128k"
+                    let bitrate = match self.audio {
+                        AudioTrack::Aac256 => "256k",
+                        AudioTrack::Aac192 => "192k",
+                        _ => "128k",
                     };
                     args.extend(["-c:a", "aac", "-b:a", bitrate].map(str::to_owned));
                 }
             }
         }
 
+        if !preserve_metadata {
+            args.extend(["-map_metadata", "-1"].map(str::to_owned));
+        }
+        args.extend(extra_args.iter().cloned());
         args.push(output.display().to_string());
         args
     }
@@ -516,6 +715,62 @@ impl AudioFormat {
     }
 }
 
+/// Audio sample rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum SampleRate {
+    #[default]
+    Source,
+    Hz48000,
+    Hz44100,
+    Hz32000,
+}
+
+impl SampleRate {
+    pub const ALL: [Self; 4] = [Self::Source, Self::Hz48000, Self::Hz44100, Self::Hz32000];
+
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Source => "原始",
+            Self::Hz48000 => "48 kHz",
+            Self::Hz44100 => "44.1 kHz",
+            Self::Hz32000 => "32 kHz",
+        }
+    }
+
+    #[must_use]
+    pub fn value(self) -> Option<u32> {
+        match self {
+            Self::Source => None,
+            Self::Hz48000 => Some(48_000),
+            Self::Hz44100 => Some(44_100),
+            Self::Hz32000 => Some(32_000),
+        }
+    }
+}
+
+/// Audio channel layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum AudioChannels {
+    #[default]
+    Source,
+    Stereo,
+    Mono,
+}
+
+impl AudioChannels {
+    pub const ALL: [Self; 3] = [Self::Source, Self::Stereo, Self::Mono];
+
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Source => "原始",
+            Self::Stereo => "立体声",
+            Self::Mono => "单声道",
+        }
+    }
+}
+
 /// Audio page settings.
 #[derive(Clone, Debug)]
 pub struct AudioSettings {
@@ -523,8 +778,12 @@ pub struct AudioSettings {
     pub format: AudioFormat,
     /// Target bit rate (lossy formats only).
     pub bitrate: u32,
-    /// Downmix to stereo.
-    pub stereo: bool,
+    /// Sample rate.
+    pub sample_rate: SampleRate,
+    /// Channel layout.
+    pub channels: AudioChannels,
+    /// Apply EBU R128 loudness normalization.
+    pub normalize: bool,
 }
 
 impl Default for AudioSettings {
@@ -532,7 +791,9 @@ impl Default for AudioSettings {
         Self {
             format: AudioFormat::Mp3,
             bitrate: 192,
-            stereo: true,
+            sample_rate: SampleRate::Source,
+            channels: AudioChannels::Stereo,
+            normalize: false,
         }
     }
 }
@@ -541,7 +802,19 @@ impl AudioSettings {
     /// The ffmpeg argument list for one conversion.
     #[must_use]
     pub fn args(&self, input: &Path, output: &Path) -> Vec<String> {
-        let mut args = base_args(input, output);
+        self.args_with_options(input, output, true, &[])
+    }
+
+    /// Builds ffmpeg arguments with global engine preferences applied.
+    #[must_use]
+    pub fn args_with_options(
+        &self,
+        input: &Path,
+        output: &Path,
+        preserve_metadata: bool,
+        extra_args: &[String],
+    ) -> Vec<String> {
+        let mut args = base_args(input);
         args.push("-vn".into());
         match self.format {
             AudioFormat::Mp3 => {
@@ -565,9 +838,21 @@ impl AudioSettings {
                 args.extend(["-c:a", "libvorbis", "-q:a", "5"].map(str::to_owned));
             }
         }
-        if self.stereo {
-            args.extend(["-ac", "2"].map(str::to_owned));
+        if let Some(rate) = self.sample_rate.value() {
+            args.extend(["-ar".into(), rate.to_string()]);
         }
+        match self.channels {
+            AudioChannels::Source => {}
+            AudioChannels::Stereo => args.extend(["-ac", "2"].map(str::to_owned)),
+            AudioChannels::Mono => args.extend(["-ac", "1"].map(str::to_owned)),
+        }
+        if self.normalize {
+            args.extend(["-af", "loudnorm"].map(str::to_owned));
+        }
+        if !preserve_metadata {
+            args.extend(["-map_metadata", "-1"].map(str::to_owned));
+        }
+        args.extend(extra_args.iter().cloned());
         args.push(output.display().to_string());
         args
     }
@@ -591,17 +876,20 @@ pub enum ImageFormat {
     Bmp,
     /// TIFF.
     Tiff,
+    /// Windows Icon.
+    Ico,
 }
 
 impl ImageFormat {
     /// Chip order.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Jpg,
         Self::Png,
         Self::Webp,
         Self::Avif,
         Self::Bmp,
         Self::Tiff,
+        Self::Ico,
     ];
 
     /// Chip label.
@@ -614,6 +902,7 @@ impl ImageFormat {
             Self::Avif => "AVIF",
             Self::Bmp => "BMP",
             Self::Tiff => "TIFF",
+            Self::Ico => "ICO",
         }
     }
 
@@ -627,6 +916,7 @@ impl ImageFormat {
             Self::Avif => "avif",
             Self::Bmp => "bmp",
             Self::Tiff => "tiff",
+            Self::Ico => "ico",
         }
     }
 
@@ -679,8 +969,7 @@ impl ImageSize {
         }
     }
 
-    /// ffmpeg `scale` expression, if any. `width` / `height` only matter for
-    /// [`ImageSize::Custom`].
+    /// ffmpeg `scale` expression, if any.
     #[must_use]
     pub fn scale_expression(self, width: u32, height: u32) -> Option<String> {
         let even = |value: u32| (value.clamp(16, 8192) / 2) * 2;
@@ -701,6 +990,40 @@ impl ImageSize {
     }
 }
 
+/// Image rotation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ImageRotation {
+    #[default]
+    None,
+    Cw90,
+    Deg180,
+    Ccw90,
+}
+
+impl ImageRotation {
+    pub const ALL: [Self; 4] = [Self::None, Self::Cw90, Self::Deg180, Self::Ccw90];
+
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "不旋转",
+            Self::Cw90 => "顺时针 90°",
+            Self::Deg180 => "180°",
+            Self::Ccw90 => "逆时针 90°",
+        }
+    }
+
+    #[must_use]
+    fn filter(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Cw90 => Some("transpose=1"),
+            Self::Deg180 => Some("transpose=1,transpose=1"),
+            Self::Ccw90 => Some("transpose=2"),
+        }
+    }
+}
+
 /// Image page settings.
 #[derive(Clone, Debug)]
 pub struct ImageSettings {
@@ -714,6 +1037,10 @@ pub struct ImageSettings {
     pub custom_width: u32,
     /// Custom height, used when [`ImageSize::Custom`] is selected.
     pub custom_height: u32,
+    /// Rotation filter.
+    pub rotation: ImageRotation,
+    /// Strip EXIF and metadata tags.
+    pub strip_metadata: bool,
 }
 
 impl Default for ImageSettings {
@@ -724,6 +1051,8 @@ impl Default for ImageSettings {
             size: ImageSize::Source,
             custom_width: 1920,
             custom_height: 1080,
+            rotation: ImageRotation::None,
+            strip_metadata: false,
         }
     }
 }
@@ -732,8 +1061,22 @@ impl ImageSettings {
     /// The ffmpeg argument list for one conversion.
     #[must_use]
     pub fn args(&self, input: &Path, output: &Path) -> Vec<String> {
-        let mut args = base_args(input, output);
+        self.args_with_options(input, output, true, &[])
+    }
+
+    /// Builds ffmpeg arguments with global engine preferences applied.
+    #[must_use]
+    pub fn args_with_options(
+        &self,
+        input: &Path,
+        output: &Path,
+        preserve_metadata: bool,
+        extra_args: &[String],
+    ) -> Vec<String> {
+        let mut args = base_args(input);
         let quality = self.quality.clamp(1, 100);
+        let mut filters: Vec<String> = Vec::new();
+
         match self.format {
             ImageFormat::Jpg => {
                 let qscale = (31.0 - (f32::from(quality) / 100.0) * 29.0).round().max(2.0);
@@ -764,23 +1107,38 @@ impl ImageSettings {
             ImageFormat::Tiff => {
                 args.extend(["-c:v", "tiff", "-compression_algo", "lzw"].map(str::to_owned));
             }
+            ImageFormat::Ico => {
+                // ICO requires <= 256x256
+                filters.push("scale='min(256,iw)':'min(256,ih)':force_original_aspect_ratio=decrease".to_owned());
+            }
         }
-        if let Some(filter) = self
-            .size
-            .scale_expression(self.custom_width, self.custom_height)
+        if !matches!(self.format, ImageFormat::Ico)
+            && let Some(filter) = self
+                .size
+                .scale_expression(self.custom_width, self.custom_height)
         {
+            filters.push(filter);
+        }
+        if let Some(rot) = self.rotation.filter() {
+            filters.push(rot.to_owned());
+        }
+        if !filters.is_empty() {
             args.push("-vf".into());
-            args.push(filter);
+            args.push(filters.join(","));
+        }
+        if self.strip_metadata || !preserve_metadata {
+            args.extend(["-map_metadata", "-1"].map(str::to_owned));
         }
         args.extend(["-frames:v", "1"].map(str::to_owned));
+        args.extend(extra_args.iter().cloned());
         args.push(output.display().to_string());
         args
     }
 }
 
 /// Arguments shared by every preset: quiet, overwrite, progress on stdout.
-fn base_args(input: &Path, output: &Path) -> Vec<String> {
-    let args: Vec<String> = vec![
+fn base_args(input: &Path) -> Vec<String> {
+    vec![
         "-hide_banner".into(),
         "-y".into(),
         "-progress".into(),
@@ -788,9 +1146,7 @@ fn base_args(input: &Path, output: &Path) -> Vec<String> {
         "-nostats".into(),
         "-i".into(),
         input.display().to_string(),
-    ];
-    let _ = output;
-    args
+    ]
 }
 
 #[cfg(test)]
@@ -883,5 +1239,3 @@ mod tests {
         assert!(has(&args, "-frames:v", "1"));
     }
 }
-
-

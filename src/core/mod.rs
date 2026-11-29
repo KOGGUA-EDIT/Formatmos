@@ -7,16 +7,19 @@ pub mod settings;
 
 pub use job::{Engine, EngineEvent, JobSpec};
 pub use preset::{
-    AudioFormat, AudioSettings, AudioTrack, Container, FrameRate, ImageFormat, ImageSettings,
-    ImageSize, Resolution, VideoCodec, VideoSettings,
+    AudioChannels, AudioFormat, AudioSettings, AudioTrack, Container, EncodePreset, FrameRate,
+    ImageFormat, ImageRotation, ImageSettings, ImageSize, Resolution, SampleRate, VideoCodec,
+    VideoSettings,
 };
 pub use probe::{MediaMeta, ProbeService};
-pub use settings::Settings;
+pub use settings::{
+    ConflictPolicy, FilenameTemplate, HwAccel, MotionProfile, ProcessPriority, Settings,
+};
 
 use std::path::Path;
 use std::process::Command;
 
-/// Which converter page a file belongs to.
+/// Media category detected from input or chosen as output target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Hash)]
 pub enum Kind {
     /// Moving pictures and sound.
@@ -29,7 +32,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// All kinds, in navigation order.
+    /// All kinds, in canonical order.
     pub const ALL: [Self; 3] = [Self::Video, Self::Audio, Self::Image];
 
     /// Classifies a path by extension.
@@ -41,9 +44,8 @@ impl Kind {
             .map(|value| value.to_ascii_lowercase())?;
         Some(match ext.as_str() {
             "mp4" | "mkv" | "mov" | "avi" | "webm" | "m4v" | "mpg" | "mpeg" | "ts" | "m2ts"
-            | "flv" | "wmv" | "ogv" | "rmvb" | "mts" | "3gp" | "mxf" | "vob" | "asf" | "f4v" => {
-                Self::Video
-            }
+            | "flv" | "wmv" | "ogv" | "rmvb" | "mts" | "3gp" | "mxf" | "vob" | "asf" | "f4v"
+            | "gif" => Self::Video,
             "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "opus" | "wma" | "aiff" | "aif"
             | "ape" | "amr" | "mka" => Self::Audio,
             "jpg" | "jpeg" | "png" | "webp" | "bmp" | "tif" | "tiff" | "avif" | "heic" | "jfif"
@@ -52,7 +54,7 @@ impl Kind {
         })
     }
 
-    /// Chinese label for the rail and page titles.
+    /// Chinese label.
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
@@ -62,13 +64,13 @@ impl Kind {
         }
     }
 
-    /// Longest name used in empty states.
+    /// Description used in output settings header.
     #[must_use]
-    pub fn empty_hint(self) -> &'static str {
+    pub fn settings_title(self) -> &'static str {
         match self {
-            Self::Video => "拖入视频文件开始，支持 MP4 / MKV / MOV / WebM 等 20 多种格式",
-            Self::Audio => "拖入音频文件，或把视频拖进音频页直接提取音轨",
-            Self::Image => "拖入图片批量转换与压缩，支持 JPG / PNG / WebP / AVIF",
+            Self::Video => "视频输出设置",
+            Self::Audio => "音频输出设置",
+            Self::Image => "图片输出设置",
         }
     }
 }
@@ -76,12 +78,20 @@ impl Kind {
 /// Builds a `Command` that never flashes a console window.
 #[must_use]
 pub fn hidden_command(program: &Path) -> Command {
+    hidden_command_with_priority(program, ProcessPriority::Normal)
+}
+
+/// Builds a hidden `Command` with the requested Windows process priority.
+#[must_use]
+pub fn hidden_command_with_priority(program: &Path, priority: ProcessPriority) -> Command {
     let mut command = Command::new(program);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(CREATE_NO_WINDOW | priority.win32_flag());
     }
+    #[cfg(not(windows))]
+    let _ = priority;
     command
 }

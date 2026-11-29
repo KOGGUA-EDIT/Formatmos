@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crate::core::hidden_command;
+use crate::core::{hidden_command_with_priority, ProcessPriority};
 
 /// One conversion, ready to run.
 #[derive(Clone, Debug)]
@@ -33,6 +33,8 @@ pub struct JobSpec {
     pub args: Vec<String>,
     /// Source duration in seconds, used for the progress bar.
     pub duration: f64,
+    /// OS process priority for this worker.
+    pub priority: ProcessPriority,
 }
 
 /// What the engine reports to the UI.
@@ -286,7 +288,7 @@ fn run_job(
 ) {
     let _ = events.send(EngineEvent::Started { id: spec.id });
 
-    let mut command = hidden_command(&spec.ffmpeg);
+    let mut command = hidden_command_with_priority(&spec.ffmpeg, spec.priority);
     command
         .args(&spec.args)
         .stdout(Stdio::piped())

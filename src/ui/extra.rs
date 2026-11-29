@@ -108,10 +108,7 @@ pub fn section_label(ui: &mut egui::Ui, palette: &Palette, text: &str) {
     ui.add_space(space::XS);
 }
 
-/// An M3 filled text field: 48 dp tall, 12 dp radius.
-///
-/// Draws its own surface (and a 2 dp primary outline when focused) because
-/// egui's stock `TextEdit` has no focus-ring concept.
+/// An M3 outlined text field: 40 dp desktop height, 4 dp radius, 1 dp outline / 2 dp primary focus.
 pub fn text_field(
     ui: &mut egui::Ui,
     palette: &Palette,
@@ -120,25 +117,24 @@ pub fn text_field(
     hint: &str,
     width: f32,
 ) -> Response {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::hover());
     let focused = ui.memory(|m| m.has_focus(id));
     let fill = if focused {
         palette.surface_container_highest
     } else {
         palette.surface_container_high
     };
+    let radius = shape::radius(shape::XS);
     let painter = ui.painter().clone();
-    painter.rect_filled(rect, shape::radius(12), fill);
-    if focused {
-        painter.rect_stroke(
-            rect,
-            shape::radius(12),
-            Stroke::new(2.0_f32, palette.primary),
-            StrokeKind::Inside,
-        );
-    }
+    painter.rect_filled(rect, radius, fill);
+    let stroke = if focused {
+        Stroke::new(2.0_f32, palette.primary)
+    } else {
+        Stroke::new(1.0_f32, palette.outline)
+    };
+    painter.rect_stroke(rect, radius, stroke, StrokeKind::Inside);
 
-    let inner = rect.shrink2(Vec2::new(14.0, 0.0));
+    let inner = rect.shrink2(Vec2::new(12.0, 0.0));
     let response = ui
         .scope_builder(
             UiBuilder::new()
@@ -159,7 +155,7 @@ pub fn text_field(
     response
 }
 
-/// A single-line field with a leading icon, used for paths.
+/// A single-line outlined field with a leading icon, used for paths.
 pub fn path_field(
     ui: &mut egui::Ui,
     palette: &Palette,
@@ -168,7 +164,7 @@ pub fn path_field(
     hint: &str,
     width: f32,
 ) -> Response {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 48.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 40.0), Sense::hover());
     let focused = ui.memory(|m| m.has_focus(id));
     let painter = ui.painter().clone();
     let fill = if focused {
@@ -176,27 +172,26 @@ pub fn path_field(
     } else {
         palette.surface_container_high
     };
-    painter.rect_filled(rect, shape::radius(12), fill);
-    if focused {
-        painter.rect_stroke(
-            rect,
-            shape::radius(12),
-            Stroke::new(2.0_f32, palette.primary),
-            StrokeKind::Inside,
-        );
-    }
+    let radius = shape::radius(shape::XS);
+    painter.rect_filled(rect, radius, fill);
+    let stroke = if focused {
+        Stroke::new(2.0_f32, palette.primary)
+    } else {
+        Stroke::new(1.0_f32, palette.outline)
+    };
+    painter.rect_stroke(rect, radius, stroke, StrokeKind::Inside);
     paint_icon(
         &painter,
         Icon::Folder,
         Rect::from_center_size(
-            egui::pos2(rect.left() + 22.0, rect.center().y),
+            egui::pos2(rect.left() + 20.0, rect.center().y),
             Vec2::splat(18.0),
         ),
         palette.on_surface_variant,
     );
 
     let inner = Rect::from_min_max(
-        egui::pos2(rect.left() + 40.0, rect.top()),
+        egui::pos2(rect.left() + 38.0, rect.top()),
         egui::pos2(rect.right() - 12.0, rect.bottom()),
     );
     ui.scope_builder(
@@ -1160,8 +1155,8 @@ pub fn regular_font(size: f32) -> FontId {
     fonts::regular(size)
 }
 
-/// A card filled with `surface_container_low` and 20 dp padding, the default
-/// container for list sections.
+/// A card filled with `surface_container_low` and 12 dp M3 card radius,
+/// the default container for list sections.
 pub fn list_card<R>(
     ui: &mut egui::Ui,
     palette: &Palette,
@@ -1169,7 +1164,7 @@ pub fn list_card<R>(
 ) -> egui::InnerResponse<R> {
     let frame = egui::Frame::NONE
         .inner_margin(egui::Margin::same(0))
-        .corner_radius(CornerRadius::same(20))
+        .corner_radius(shape::radius(shape::CARD))
         .fill(palette.surface_container_low);
     frame.show(ui, add_contents)
 }
