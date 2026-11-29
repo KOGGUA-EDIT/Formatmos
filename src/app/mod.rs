@@ -110,13 +110,17 @@ impl eframe::App for App {
             let pop = 0.84 + 0.16 * splash_pop_t.clamp(0.0, 1.15);
             let card_side = 216.0 * pop;
             let ex = splash_expand_t.clamp(0.0, 1.0);
-            let cur_w = card_side + (win_rect.width() - card_side) * ex;
-            let cur_h = card_side + (win_rect.height() - card_side) * ex;
+            let cur_w = (card_side + (win_rect.width() - card_side) * ex).round();
+            let cur_h = (card_side + (win_rect.height() - card_side) * ex).round();
             let r = (44.0 + (f32::from(win_radius) - 44.0) * ex)
                 .clamp(0.0, 52.0)
                 .round() as u8;
+            let raw = egui::Rect::from_center_size(win_rect.center(), egui::vec2(cur_w, cur_h));
             (
-                egui::Rect::from_center_size(win_rect.center(), egui::vec2(cur_w, cur_h)),
+                egui::Rect::from_min_max(
+                    egui::pos2(raw.min.x.round(), raw.min.y.round()),
+                    egui::pos2(raw.max.x.round(), raw.max.y.round()),
+                ),
                 r,
                 ex,
             )

@@ -51,6 +51,10 @@ fn apply_style(style: &mut egui::Style, palette: &Palette) {
     style.interaction.tooltip_grace_time = 0.2;
     style.visuals = visuals(palette);
     style.animation_time = 0.15;
+    #[cfg(debug_assertions)]
+    {
+        style.debug.show_unaligned = false;
+    }
 }
 
 /// The M3 type scale as egui text styles.
