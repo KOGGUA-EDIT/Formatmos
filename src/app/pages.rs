@@ -18,11 +18,10 @@ use crate::core::{
     MotionProfile, ProcessPriority, Resolution, SampleRate, Settings, VideoCodec,
 };
 use crate::ui::{
-    self, CardKind, Icon, Palette, StatusTone, WindowClass, body_small, card, check_fab,
+    self, CardKind, Icon, Palette, StatusTone, WindowClass, body_small, card,
     connected_button_group, draw_m3_morphing_polygon, drop_zone, expressive_slider, font_bold,
     icon_button, inset_divider, label, list_card, option_grid, paint_icon, path_field, plain_card,
-    reveal_dropdown, shape, slider, status_pill, switch_row, text_field, title_small,
-    wave_progress,
+    reveal_dropdown, shape, status_pill, switch_row, text_field, title_small, wave_progress,
 };
 
 // ------------------------------------------------------------- scaffolding --
@@ -81,6 +80,8 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
     let mut toggle_extract: Option<usize> = None;
     let mut focus_kind: Option<Kind> = None;
     let mut pick = false;
+    let mut clear_all = false;
+    let mut start_all = false;
 
     let two_column = !matches!(win_class, WindowClass::Compact | WindowClass::Medium)
         && ui.available_width() >= 760.0;
@@ -88,9 +89,13 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
     if two_column {
         let right_width = 344.0_f32.min(ui.available_width() * 0.42).max(300.0);
         let (left_rect, right_rect) = split_columns(ui, right_width);
-        let footer_rect = Rect::from_min_max(
+        let cta_rect = Rect::from_min_max(
             pos2(right_rect.left(), right_rect.bottom() - 44.0),
             right_rect.max,
+        );
+        let footer_rect = Rect::from_min_max(
+            pos2(right_rect.left(), cta_rect.top() - 10.0 - 44.0),
+            pos2(right_rect.right(), cta_rect.top() - 10.0),
         );
         let right_scroll = Rect::from_min_max(
             right_rect.min,
@@ -106,6 +111,7 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
                 &mut remove,
                 &mut toggle_extract,
                 &mut focus_kind,
+                &mut clear_all,
             );
         });
 
@@ -128,6 +134,18 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
                 output_footer(app, ui, &palette);
             },
         );
+
+        ui.scope_builder(
+            UiBuilder::new()
+                .max_rect(cta_rect)
+                .layout(Layout::left_to_right(Align::Min)),
+            |ui| {
+                ui.set_width(cta_rect.width());
+                if start_convert_cta(app, ui, &palette) {
+                    start_all = true;
+                }
+            },
+        );
     } else {
         // Single-column responsive layout for Compact & Medium windows
         ScrollArea::vertical()
@@ -142,11 +160,16 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
                     &mut remove,
                     &mut toggle_extract,
                     &mut focus_kind,
+                    &mut clear_all,
                 );
                 ui.add_space(16.0);
                 settings_panel(app, ui, &palette, 420.0);
                 ui.add_space(12.0);
                 output_footer(app, ui, &palette);
+                ui.add_space(10.0);
+                if start_convert_cta(app, ui, &palette) {
+                    start_all = true;
+                }
                 ui.add_space(8.0);
             });
     }
@@ -160,6 +183,9 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
     if let Some(index) = remove {
         app.remove_staged(index);
     }
+    if clear_all {
+        app.staged.clear();
+    }
     if pick {
         let paths = crate::app::dialog::pick_media(Some(&app.settings.last_dir));
         if !paths.is_empty()
@@ -169,8 +195,46 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
         }
         app.add_files_auto(paths);
     }
+    if start_all {
+        app.start_all_staged();
+    }
 }
 
+/// Single primary M3 Filled CTA button at the bottom of the settings column.
+fn start_convert_cta(app: &App, ui: &mut egui::Ui, palette: &Palette) -> bool {
+    let count = app.staged.len();
+    let enabled = count > 0 && app.settings.ffmpeg_ready();
+    let label = if count == 0 {
+        "开始转换".to_owned()
+    } else {
+        format!("开始转换（{count} 个文件）")
+    };
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(ui.available_width(), 44.0),
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
+    if enabled && resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let radius = shape::pill();
+    let (fill, fg) = if enabled {
+        (palette.primary, palette.on_primary)
+    } else {
+        (
+            Palette::alpha(palette.on_surface, 0.12),
+            Palette::alpha(palette.on_surface, 0.38),
+        )
+    };
+    ui.painter().rect_filled(rect, radius, fill);
+    if enabled {
+        ui::StateLayer::paint(ui, rect, radius, fg, &resp);
+    }
+    ui.painter()
+        .text(rect.center(), Align2::CENTER_CENTER, label, font_bold(14.0), fg);
+    enabled && resp.clicked()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn convert_left_column(
     app: &App,
     ui: &mut egui::Ui,
@@ -179,6 +243,7 @@ fn convert_left_column(
     remove: &mut Option<usize>,
     toggle_extract: &mut Option<usize>,
     focus_kind: &mut Option<Kind>,
+    clear_all: &mut bool,
 ) {
     if drop_zone(
         ui,
@@ -220,8 +285,12 @@ fn convert_left_column(
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(16.0);
+                ui.add_space(12.0);
                 if count > 0 {
+                    if ui::text_button(ui, palette, "清空").clicked() {
+                        *clear_all = true;
+                    }
+                    ui.add_space(4.0);
                     ui.label(body_small(
                         palette,
                         ui::human_size(app.total_staged_bytes()),
@@ -1449,7 +1518,7 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 let mut value = app.settings.concurrency as f32;
                 let width = ui.available_width();
                 let previous = value;
-                slider(ui, &palette, &mut value, 1.0..=8.0, width);
+                expressive_slider(ui, &palette, &mut value, 1.0..=8.0, width);
                 app.settings.concurrency = value.round().clamp(1.0, 8.0) as usize;
                 if (app.settings.concurrency as f32 - previous).abs() > 0.1 {
                     app.engine.set_concurrency(app.settings.concurrency);
@@ -1714,120 +1783,7 @@ pub fn engine_footer(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     }
 }
 
-/// Bottom action dock for the unified converter page:
-/// status summary, universal add-file pill, and the single primary Filled FAB.
-pub fn action_bar(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette.clone();
-    let count = app.staged.len();
-    let bytes = app.total_staged_bytes();
-    let ready = app.settings.ffmpeg_ready();
-    let mut pick = false;
-    let mut start = false;
-    let mut clear = false;
-
-    ui.horizontal_centered(|ui| {
-        ui.allocate_ui_with_layout(
-            Vec2::new(168.0, 48.0),
-            Layout::top_down(Align::Min),
-            |ui| {
-                ui.add_space(4.0);
-                ui.label(
-                    egui::RichText::new(if count == 0 {
-                        "尚未添加文件".to_owned()
-                    } else {
-                        format!("共 {count} 个待转换")
-                    })
-                    .font(font_bold(14.0))
-                    .color(palette.on_surface),
-                );
-                let detail = if count == 0 {
-                    "拖入任意媒体自动识别".to_owned()
-                } else {
-                    format!("总大小 {}", ui::human_size(bytes))
-                };
-                ui.label(body_small(&palette, detail));
-            },
-        );
-
-        if count > 0 && ui::text_button(ui, &palette, "清空").clicked() {
-            clear = true;
-        }
-
-        let remaining = ui.available_width();
-        let bar_width = (remaining - 84.0).clamp(180.0, 480.0);
-        let lead = ((remaining - bar_width - 72.0) / 2.0).max(4.0);
-        ui.add_space(lead);
-
-        let (bar, response) = ui.allocate_exact_size(Vec2::new(bar_width, 48.0), Sense::click());
-        let radius = shape::pill();
-        let painter = ui.painter().clone();
-        painter.rect_filled(bar, radius, palette.surface_container_high);
-        ui::StateLayer::paint(ui, bar, radius, palette.on_surface, &response);
-
-        let plus_center = pos2(bar.left() + 26.0, bar.center().y);
-        painter.circle_filled(
-            plus_center,
-            15.0,
-            if response.hovered() {
-                palette.primary_container
-            } else {
-                palette.surface_container_highest
-            },
-        );
-        paint_icon(
-            &painter,
-            Icon::Plus,
-            Rect::from_center_size(plus_center, Vec2::splat(16.0)),
-            palette.on_surface,
-        );
-        painter.text(
-            pos2(bar.left() + 50.0, bar.center().y),
-            Align2::LEFT_CENTER,
-            "添加文件",
-            font_bold(14.0),
-            palette.on_surface,
-        );
-        if bar_width > 240.0 {
-            painter.text(
-                pos2(bar.left() + 118.0, bar.center().y),
-                Align2::LEFT_CENTER,
-                "视频 · 音频 · 图片通用",
-                crate::fonts::regular(12.0),
-                palette.on_surface_variant,
-            );
-        }
-        if response.clicked() {
-            pick = true;
-        }
-        if response.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-
-        ui.add_space(16.0);
-        let can_start = count > 0 && ready;
-        ui.add_enabled_ui(can_start, |ui| {
-            if check_fab(ui, &palette, can_start).clicked() {
-                start = true;
-            }
-        });
-    });
-
-    if pick {
-        let paths = crate::app::dialog::pick_media(Some(&app.settings.last_dir));
-        if let Some(first) = paths.first().and_then(|path| path.parent()) {
-            app.settings.last_dir = first.display().to_string();
-        }
-        app.add_files_auto(paths);
-    }
-    if start {
-        app.start_all_staged();
-    }
-    if clear {
-        app.staged.clear();
-    }
-}
-
-/// Floating M3 snackbar above the bottom action dock.
+/// Floating M3 snackbar at the bottom center of the window.
 pub fn toast(app: &mut App, ctx: &egui::Context) {
     let Some(toast) = &app.toast else { return };
     let palette = app.palette.clone();
@@ -1837,7 +1793,7 @@ pub fn toast(app: &mut App, ctx: &egui::Context) {
     let width = 360.0_f32.min(screen.width() - 48.0);
     egui::Area::new(Id::new("toast"))
         .order(egui::Order::Foreground)
-        .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -96.0))
+        .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -32.0))
         .show(ctx, |ui| {
             egui::Frame::NONE
                 .fill(palette.inverse_surface)

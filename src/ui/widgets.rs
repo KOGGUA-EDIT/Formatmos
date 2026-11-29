@@ -757,21 +757,21 @@ pub fn switch(ui: &mut egui::Ui, palette: &Palette, on: &mut bool) -> Response {
         .animate_bool_with_time(response.id.with("switch"), *on && enabled, 0.15);
     let painter = ui.painter().clone();
 
-    let track = rect.shrink(2.0);
+    let track = rect;
     let track_color = lerp_color(palette.surface_container_highest, palette.primary, t);
-    painter.rect_filled(track, shape::radius(shape::LG), track_color);
+    painter.rect_filled(track, shape::pill(), track_color);
     if t < 0.999 {
         painter.rect_stroke(
             track,
-            shape::radius(shape::LG),
+            shape::pill(),
             Stroke::new(2.0_f32, Palette::alpha(palette.outline, 1.0 - t)),
             StrokeKind::Inside,
         );
     }
 
-    let center_x = lerp(rect.left() + 12.0, rect.right() - 16.0, t);
-    let handle_radius = lerp(8.0, 12.0, t);
-    let handle_center = egui::pos2(center_x, rect.center().y);
+    let center_x = lerp(track.left() + 16.0, track.right() - 16.0, t);
+    let handle_radius = lerp(8.0, 11.0, t);
+    let handle_center = egui::pos2(center_x, track.center().y);
 
     if response.hovered() {
         let layer = StateLayer::overlay(palette.on_surface, state_layer::HOVER);

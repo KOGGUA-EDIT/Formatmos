@@ -730,12 +730,17 @@ pub fn reveal_dropdown(
         let gap = 6.0;
         let panel_h = (options.len().max(1) as f32) * item_h + pad * 2.0;
 
-        let clip_top = trigger_rect.bottom() + 2.0;
+        // Reference `下拉菜单.ecproj`: clip starts at trigger's vertical center so
+        // the popup emerges smoothly from BEHIND the rounded pill trigger cap
+        // (zero flat square cut edge!).
+        let clip_top = trigger_rect.center().y;
         let clip_rect = Rect::from_min_max(
             pos2(trigger_rect.left() - 2.0, clip_top),
-            pos2(trigger_rect.right() + 2.0, clip_top + panel_h + gap + 8.0),
+            pos2(trigger_rect.right() + 2.0, trigger_rect.bottom() + gap + panel_h + 12.0),
         );
-        let panel_y = (trigger_rect.bottom() + gap) - (1.0 - open_t) * (panel_h + gap);
+        let start_y = trigger_rect.center().y - panel_h;
+        let end_y = trigger_rect.bottom() + gap;
+        let panel_y = start_y + (end_y - start_y) * open_t;
         let panel_rect = Rect::from_min_size(pos2(trigger_rect.left(), panel_y), vec2(w, panel_h));
 
         let area_resp = Area::new(id.with("popup"))
@@ -745,7 +750,7 @@ pub fn reveal_dropdown(
             .fixed_pos(panel_rect.min)
             .show(&ctx, |ui| {
                 ui.set_clip_rect(clip_rect);
-                ui.set_opacity(((open_t - 0.1) / 0.9).clamp(0.0, 1.0));
+                ui.set_opacity(((open_t - 0.05) / 0.95).clamp(0.0, 1.0));
                 ui.painter().rect_filled(
                     panel_rect,
                     CornerRadius::same(16),
@@ -753,6 +758,7 @@ pub fn reveal_dropdown(
                 );
 
                 ui.scope_builder(egui::UiBuilder::new().max_rect(panel_rect.shrink(pad)), |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     ui.set_clip_rect(clip_rect);
                     for (i, opt) in options.iter().enumerate() {
                         let is_sel = i == selected;
@@ -795,6 +801,34 @@ pub fn reveal_dropdown(
                     }
                 });
             });
+
+        // Paint the opaque rounded pill trigger cap strictly ABOVE the sliding
+        // popup (`Order::Tooltip`) so the popup is curved-masked behind the pill
+        // just like `下拉菜单.ecproj`'s AlphaInverted pill matte.
+        let cap_painter = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, id.with("cap")));
+        cap_painter.rect_filled(trigger_rect, shape::pill(), palette.surface_container_high);
+        if hov_a > 0.002 {
+            cap_painter.rect_filled(
+                trigger_rect,
+                shape::pill(),
+                Palette::alpha(palette.on_surface, hov_a),
+            );
+        }
+        cap_painter.text(
+            trigger_rect.left_center() + vec2(16.0, 0.0),
+            Align2::LEFT_CENTER,
+            current,
+            FontId::proportional(14.0),
+            palette.on_surface,
+        );
+        cap_painter.line_segment(
+            [chev_c + vec2(-4.5, -2.0 * flip), chev_c + vec2(0.0, 2.5 * flip)],
+            stroke,
+        );
+        cap_painter.line_segment(
+            [chev_c + vec2(0.0, 2.5 * flip), chev_c + vec2(4.5, -2.0 * flip)],
+            stroke,
+        );
 
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             open = false;

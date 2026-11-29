@@ -11,6 +11,14 @@ mod ui;
 use eframe::egui;
 
 fn main() -> eframe::Result {
+    // On Windows, bind directly to Vulkan so transparent frameless windows
+    // composite cleanly with zero black border (matching Vismos).
+    let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
+    #[cfg(windows)]
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(ref mut setup) = wgpu_options.wgpu_setup {
+        setup.instance_descriptor.backends = eframe::wgpu::Backends::VULKAN;
+    }
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Formatmos")
@@ -19,6 +27,8 @@ fn main() -> eframe::Result {
             .with_decorations(false)
             .with_transparent(true)
             .with_icon(std::sync::Arc::new(app_icon())),
+        renderer: eframe::Renderer::Wgpu,
+        wgpu_options,
         centered: true,
         ..Default::default()
     };

@@ -340,41 +340,13 @@ impl eframe::App for App {
                             }
                         }
 
-                        // 3. Bottom Action Dock on Convert page (pure tonal layer, zero border)
-                        if self.page == state::Page::Convert {
-                            let bottom_r = if matches!(win_class, WindowClass::Compact) {
-                                0
-                            } else {
-                                active_radius
-                            };
-                            TopBottomPanel::bottom("formatmos_actions")
-                                .exact_height(76.0)
-                                .show_separator_line(false)
-                                .frame(
-                                    Frame::NONE
-                                        .fill(palette.surface_container)
-                                        .corner_radius(CornerRadius {
-                                            nw: 0,
-                                            ne: 0,
-                                            sw: 0,
-                                            se: bottom_r,
-                                        })
-                                        .inner_margin(Margin::symmetric(20, 12)),
-                                )
-                                .show_inside(ui, |ui| {
-                                    pages::action_bar(self, ui);
-                                });
-                        }
-
-                        // 4. Main Content Stage (rounded inner top-left corner on desktop)
+                        // 3. Main Content Stage (rounded inner top-left corner on desktop)
                         let stage_margin = if matches!(win_class, WindowClass::Compact) {
                             16
                         } else {
                             24
                         };
-                        let stage_br = if self.page == state::Page::Convert
-                            || matches!(win_class, WindowClass::Compact)
-                        {
+                        let stage_br = if matches!(win_class, WindowClass::Compact) {
                             0
                         } else {
                             active_radius
@@ -409,7 +381,7 @@ impl eframe::App for App {
                                     if exit < 0.999 {
                                         let rect = base.translate(egui::Vec2::new(
                                             0.0,
-                                            -direction * base.height() * 0.12 * exit,
+                                            -direction * base.height() * 0.08 * exit,
                                         ));
                                         ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
                                             ui.set_clip_rect(base);
@@ -423,10 +395,13 @@ impl eframe::App for App {
 
                                 let rect = base.translate(egui::Vec2::new(
                                     0.0,
-                                    direction * base.height() * 0.12 * (1.0 - t),
+                                    direction * base.height() * 0.08 * (1.0 - t),
                                 ));
                                 ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
                                     ui.set_clip_rect(base);
+                                    if previous.is_some() {
+                                        ui.multiply_opacity(t.clamp(0.0, 1.0));
+                                    }
                                     ui.push_id(("incoming", page.rank()), |ui| {
                                         page_body(self, ui, page, win_class);
                                     });
@@ -527,7 +502,7 @@ impl eframe::App for App {
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         self.settings.save();
         self.engine.stop_all();
     }
