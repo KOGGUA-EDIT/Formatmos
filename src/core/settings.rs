@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::core::Lang;
+
 /// What to do when the destination file already exists.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConflictPolicy {
@@ -171,6 +173,8 @@ pub struct Settings {
     pub concurrency: usize,
     /// Seed colour packed as `0xRRGGBB`.
     pub seed: u32,
+    /// UI language (5 UN official languages).
+    pub lang: Lang,
     /// Dark scheme.
     pub dark: bool,
     /// Legacy flag kept for config backwards compatibility.
@@ -216,6 +220,7 @@ impl Default for Settings {
             ffprobe: String::new(),
             concurrency: 2,
             seed: 0x8B5C_F8,
+            lang: Lang::Zh,
             dark: true,
             expressive: true,
             motion: MotionProfile::Expressive,

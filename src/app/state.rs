@@ -10,7 +10,7 @@ use eframe::CreationContext;
 
 use crate::core::{
     AudioSettings, ConflictPolicy, Engine, EngineEvent, ImageSettings, JobSpec, Kind, MediaMeta,
-    MotionProfile, ProbeService, Settings, VideoSettings,
+    MotionProfile, ProbeService, Settings, Tr, VideoSettings,
 };
 use crate::ui::{Palette, Scheme, Spring};
 
@@ -41,31 +41,27 @@ impl Page {
 
     /// Short rail label.
     #[must_use]
-    pub fn nav_label(self) -> &'static str {
+    pub fn nav_label(self, tr: Tr) -> &'static str {
         match self {
-            Self::Convert => "格式转换",
-            Self::Queue => "任务队列",
-            Self::Settings => "设置",
+            Self::Convert => tr.nav_convert(),
+            Self::Queue => tr.nav_queue(),
+            Self::Settings => tr.nav_settings(),
         }
     }
 
     /// Page title.
     #[must_use]
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Convert => "格式转换",
-            Self::Queue => "任务队列",
-            Self::Settings => "设置",
-        }
+    pub fn title(self, tr: Tr) -> &'static str {
+        self.nav_label(tr)
     }
 
     /// Subtitle string drawn under the page title.
     #[must_use]
-    pub fn subtitle(self) -> &'static str {
+    pub fn subtitle(self, tr: Tr) -> &'static str {
         match self {
-            Self::Convert => "拖入视频、音频或图片，自动识别类型并切换对应输出参数；视频也支持一键提取音轨。",
-            Self::Queue => "实时查看转码进度、速度与历史任务。",
-            Self::Settings => "转码引擎、文件命名、冲突策略、性能优先级与外观主题。",
+            Self::Convert => tr.sub_convert(),
+            Self::Queue => tr.sub_queue(),
+            Self::Settings => tr.sub_settings(),
         }
     }
 
@@ -108,11 +104,11 @@ impl StagedFile {
             .unwrap_or_else(|| self.path.display().to_string())
     }
 
-    /// One-line metadata: probe summary, else status.
+    /// One-line metadata: probe summary, else localized status.
     #[must_use]
-    pub fn summary(&self) -> String {
+    pub fn summary(&self, tr: Tr) -> String {
         if let Some(error) = &self.error {
-            return format!("无法读取：{error}");
+            return tr.unreadable(error);
         }
         if let Some(meta) = &self.meta {
             let summary = meta.summary();
@@ -121,7 +117,7 @@ impl StagedFile {
             }
         }
         if self.probing {
-            return "正在探测媒体信息…".to_owned();
+            return tr.probing().to_owned();
         }
         String::new()
     }
@@ -331,6 +327,12 @@ impl App {
             glyphs_warmed: false,
             last_frame: Instant::now(),
         }
+    }
+
+    /// Returns the active UI translator.
+    #[must_use]
+    pub fn tr(&self) -> Tr {
+        Tr(self.settings.lang)
     }
 
     /// Rebuilds the palette from the settings and reinstalls the style.

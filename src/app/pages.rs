@@ -1,10 +1,5 @@
 //! Page bodies: Unified Format Factory converter, task queue, and enriched settings.
-//!
-//! Strictly adheres to Material Design 3 / M3 Expressive tokens:
-//! - Zero decorative borders (pure tonal surface layering)
-//! - M3 integer type scale ONLY: 24 / 16 / 14 / 12 / 11 dp
-//! - 12 dp card radius, 8 dp chips, 4 dp outlined inputs, pill buttons & indicators
-//! - Single Filled primary CTA per screen
+//! Fully localized in 5 UN official languages (简体中文, English, Français, Español, Русский).
 
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, Id, Layout, Rect, ScrollArea, Sense, UiBuilder,
@@ -14,8 +9,8 @@ use eframe::egui::{
 use crate::app::state::{App, JobStatus, Page, SEEDS, open_folder, reveal, seed_swatch};
 use crate::core::{
     AudioChannels, AudioFormat, AudioTrack, ConflictPolicy, Container, EncodePreset,
-    FilenameTemplate, FrameRate, HwAccel, ImageFormat, ImageRotation, ImageSize, Kind,
-    MotionProfile, ProcessPriority, Resolution, SampleRate, Settings, VideoCodec,
+    FilenameTemplate, FrameRate, HwAccel, ImageFormat, ImageRotation, ImageSize, Kind, Lang,
+    MotionProfile, ProcessPriority, Resolution, SampleRate, Settings, Tr, VideoCodec,
 };
 use crate::ui::{
     self, CardKind, Icon, Palette, StatusTone, WindowClass, body_small, card,
@@ -26,16 +21,15 @@ use crate::ui::{
 
 // ------------------------------------------------------------- scaffolding --
 
-/// Page title block: Headline Small (24dp) + Body Small (12dp) supporting line.
-fn page_header(ui: &mut egui::Ui, palette: &Palette, page: Page) {
+fn page_header(ui: &mut egui::Ui, palette: &Palette, page: Page, tr: Tr) {
     ui.label(
-        egui::RichText::new(page.title())
+        egui::RichText::new(page.title(tr))
             .font(crate::fonts::regular(24.0))
             .color(palette.on_surface),
     );
     ui.add_space(4.0);
     ui.label(
-        egui::RichText::new(page.subtitle())
+        egui::RichText::new(page.subtitle(tr))
             .font(crate::fonts::regular(12.0))
             .color(palette.on_surface_variant),
     );
@@ -70,11 +64,10 @@ fn column_scope(ui: &mut egui::Ui, rect: Rect, salt: &'static str, add: impl FnO
 
 // ---------------------------------------------------------------- convert --
 
-/// Unified Format Factory converter page: drop or pick ANY media file and the
-/// workspace automatically detects Video / Audio / Image and adapts output settings.
 pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
     let palette = app.palette.clone();
-    page_header(ui, &palette, Page::Convert);
+    let tr = app.tr();
+    page_header(ui, &palette, Page::Convert, tr);
 
     let mut remove: Option<usize> = None;
     let mut toggle_extract: Option<usize> = None;
@@ -107,6 +100,7 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
                 app,
                 ui,
                 &palette,
+                tr,
                 &mut pick,
                 &mut remove,
                 &mut toggle_extract,
@@ -121,7 +115,7 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
                 .layout(Layout::top_down(Align::Min)),
             |ui| {
                 ui.set_width(right_scroll.width());
-                settings_panel(app, ui, &palette, right_scroll.height());
+                settings_panel(app, ui, &palette, tr, right_scroll.height());
             },
         );
 
@@ -131,7 +125,7 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
                 .layout(Layout::left_to_right(Align::Min)),
             |ui| {
                 ui.set_width(footer_rect.width());
-                output_footer(app, ui, &palette);
+                output_footer(app, ui, &palette, tr);
             },
         );
 
@@ -141,13 +135,12 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
                 .layout(Layout::left_to_right(Align::Min)),
             |ui| {
                 ui.set_width(cta_rect.width());
-                if start_convert_cta(app, ui, &palette) {
+                if start_convert_cta(app, ui, &palette, tr) {
                     start_all = true;
                 }
             },
         );
     } else {
-        // Single-column responsive layout for Compact & Medium windows
         ScrollArea::vertical()
             .id_salt("convert_single_col")
             .auto_shrink([false, false])
@@ -156,6 +149,7 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
                     app,
                     ui,
                     &palette,
+                    tr,
                     &mut pick,
                     &mut remove,
                     &mut toggle_extract,
@@ -163,11 +157,11 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
                     &mut clear_all,
                 );
                 ui.add_space(16.0);
-                settings_panel(app, ui, &palette, 420.0);
+                settings_panel(app, ui, &palette, tr, 420.0);
                 ui.add_space(12.0);
-                output_footer(app, ui, &palette);
+                output_footer(app, ui, &palette, tr);
                 ui.add_space(10.0);
-                if start_convert_cta(app, ui, &palette) {
+                if start_convert_cta(app, ui, &palette, tr) {
                     start_all = true;
                 }
                 ui.add_space(8.0);
@@ -200,15 +194,10 @@ pub fn convert_page(app: &mut App, ui: &mut egui::Ui, win_class: WindowClass) {
     }
 }
 
-/// Single primary M3 Filled CTA button at the bottom of the settings column.
-fn start_convert_cta(app: &App, ui: &mut egui::Ui, palette: &Palette) -> bool {
+fn start_convert_cta(app: &App, ui: &mut egui::Ui, palette: &Palette, tr: Tr) -> bool {
     let count = app.staged.len();
     let enabled = count > 0 && app.settings.ffmpeg_ready();
-    let label = if count == 0 {
-        "开始转换".to_owned()
-    } else {
-        format!("开始转换（{count} 个文件）")
-    };
+    let label = tr.start_convert(count);
     let (rect, resp) = ui.allocate_exact_size(
         vec2(ui.available_width(), 44.0),
         if enabled { Sense::click() } else { Sense::hover() },
@@ -239,6 +228,7 @@ fn convert_left_column(
     app: &App,
     ui: &mut egui::Ui,
     palette: &Palette,
+    tr: Tr,
     pick: &mut bool,
     remove: &mut Option<usize>,
     toggle_extract: &mut Option<usize>,
@@ -249,8 +239,8 @@ fn convert_left_column(
         ui,
         palette,
         Id::new("fm-unified-drop"),
-        "把视频、音频或图片拖到这里",
-        "自动识别媒体类型 · 支持混合批量拖入与点击选择",
+        tr.drop_title(),
+        tr.drop_subtitle(),
     )
     .clicked()
     {
@@ -265,7 +255,7 @@ fn convert_left_column(
         ui.horizontal(|ui| {
             ui.add_space(16.0);
             ui.label(
-                egui::RichText::new(format!("待转换  {count}"))
+                egui::RichText::new(tr.staged_header(count))
                     .font(font_bold(14.0))
                     .color(palette.on_surface),
             );
@@ -279,7 +269,7 @@ fn convert_left_column(
                             Kind::Audio => StatusTone::Success,
                             Kind::Image => StatusTone::Neutral,
                         };
-                        status_pill(ui, palette, &format!("{} {n}", kind.label()), tone);
+                        status_pill(ui, palette, &format!("{} {n}", tr.kind_label(kind)), tone);
                         ui.add_space(4.0);
                     }
                 }
@@ -287,7 +277,7 @@ fn convert_left_column(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(12.0);
                 if count > 0 {
-                    if ui::text_button(ui, palette, "清空").clicked() {
+                    if ui::text_button(ui, palette, tr.clear()).clicked() {
                         *clear_all = true;
                     }
                     ui.add_space(4.0);
@@ -301,13 +291,13 @@ fn convert_left_column(
         ui.add_space(8.0);
 
         if count == 0 {
-            empty_state(ui, palette);
+            empty_state(ui, palette, tr);
         } else {
             for index in 0..count {
                 if index > 0 {
                     inset_divider(ui, palette);
                 }
-                let action = file_row(ui, palette, app, index);
+                let action = file_row(ui, palette, app, index, tr);
                 if action.removed {
                     *remove = Some(index);
                 }
@@ -323,7 +313,7 @@ fn convert_left_column(
     });
 }
 
-fn empty_state(ui: &mut egui::Ui, palette: &Palette) {
+fn empty_state(ui: &mut egui::Ui, palette: &Palette, tr: Tr) {
     ui.add_space(24.0);
     ui.vertical_centered(|ui| {
         let (rect, _) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
@@ -337,7 +327,7 @@ fn empty_state(ui: &mut egui::Ui, palette: &Palette) {
         );
         ui.add_space(12.0);
         ui.label(
-            egui::RichText::new("支持视频 / 音频 / 图片自动识别")
+            egui::RichText::new(tr.empty_title())
                 .font(font_bold(14.0))
                 .color(palette.on_surface),
         );
@@ -365,7 +355,7 @@ struct RowAction {
     focused: bool,
 }
 
-fn file_row(ui: &mut egui::Ui, palette: &Palette, app: &App, index: usize) -> RowAction {
+fn file_row(ui: &mut egui::Ui, palette: &Palette, app: &App, index: usize, tr: Tr) -> RowAction {
     let file = &app.staged[index];
     let mut action = RowAction {
         removed: false,
@@ -392,7 +382,6 @@ fn file_row(ui: &mut egui::Ui, palette: &Palette, app: &App, index: usize) -> Ro
             .layout(Layout::left_to_right(Align::Center)),
     );
 
-    // Kind icon tile (color-coded by target_kind)
     let (tile_bg, tile_fg) = match file.target_kind {
         Kind::Video => (palette.secondary_container, palette.on_secondary_container),
         Kind::Audio => (palette.tertiary_container, palette.on_tertiary_container),
@@ -411,8 +400,8 @@ fn file_row(ui: &mut egui::Ui, palette: &Palette, app: &App, index: usize) -> Ro
 
     child.add_space(12.0);
     let can_extract = file.source_kind == Kind::Video;
-    let actions_width = if can_extract { 148.0 } else { 52.0 };
-    let text_width = (child.available_width() - actions_width).max(120.0);
+    let actions_width = if can_extract { 164.0 } else { 52.0 };
+    let text_width = (child.available_width() - actions_width).max(110.0);
 
     let target_tag = match file.target_kind {
         Kind::Video => format!("→ {}", app.video.format.label()),
@@ -433,7 +422,7 @@ fn file_row(ui: &mut egui::Ui, palette: &Palette, app: &App, index: usize) -> Ro
                 .truncate(),
             );
             ui.add_space(2.0);
-            let meta = file.summary();
+            let meta = file.summary(tr);
             let line = if meta.is_empty() {
                 format!("{} · {}", ui::human_size(file.size), target_tag)
             } else {
@@ -450,7 +439,11 @@ fn file_row(ui: &mut egui::Ui, palette: &Palette, app: &App, index: usize) -> Ro
         if can_extract {
             ui.add_space(6.0);
             let is_audio = file.target_kind == Kind::Audio;
-            let chip_label = if is_audio { "提取音频" } else { "视频转码" };
+            let chip_label = if is_audio {
+                tr.extract_audio()
+            } else {
+                tr.transcode_video()
+            };
             if mini_mode_chip(ui, palette, chip_label, is_audio).clicked() {
                 action.toggle_extract = true;
             }
@@ -483,9 +476,8 @@ fn mini_mode_chip(ui: &mut egui::Ui, palette: &Palette, text: &str, active: bool
     resp
 }
 
-fn settings_panel(app: &mut App, ui: &mut egui::Ui, palette: &Palette, max_height: f32) {
+fn settings_panel(app: &mut App, ui: &mut egui::Ui, palette: &Palette, tr: Tr, max_height: f32) {
     let present = app.present_kinds();
-    // Auto-sync active_kind when only one media type is staged
     if present.len() == 1 && app.active_kind != present[0] {
         app.active_kind = present[0];
     }
@@ -497,22 +489,20 @@ fn settings_panel(app: &mut App, ui: &mut egui::Ui, palette: &Palette, max_heigh
             card(ui, palette, CardKind::Filled, |ui| {
                 ui.set_width(ui.available_width());
 
-                // Header + automatic/manual kind selector when empty or mixed
                 ui.horizontal(|ui| {
-                    ui.label(title_small(palette, app.active_kind.settings_title()));
+                    ui.label(title_small(palette, tr.kind_settings_title(app.active_kind)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let badge_text = if present.is_empty() {
-                            "预设预览".to_owned()
+                            tr.badge_preview().to_owned()
                         } else if present.len() == 1 {
-                            format!("已自动匹配{}", present[0].label())
+                            tr.badge_matched(present[0])
                         } else {
-                            "混合批量".to_owned()
+                            tr.badge_mixed().to_owned()
                         };
                         status_pill(ui, palette, &badge_text, StatusTone::Primary);
                     });
                 });
 
-                // Show Connected Button Group when empty (pre-configure) or mixed kinds
                 if present.len() != 1 {
                     ui.add_space(10.0);
                     let kinds = if present.is_empty() {
@@ -525,9 +515,9 @@ fn settings_panel(app: &mut App, ui: &mut egui::Ui, palette: &Palette, max_heigh
                         .map(|k| {
                             let n = app.count_target_kind(*k);
                             if n > 0 {
-                                format!("{} ({n})", k.label())
+                                format!("{} ({n})", tr.kind_label(*k))
                             } else {
-                                k.label().to_owned()
+                                tr.kind_label(*k).to_owned()
                             }
                         })
                         .collect();
@@ -550,19 +540,19 @@ fn settings_panel(app: &mut App, ui: &mut egui::Ui, palette: &Palette, max_heigh
                     .id_salt(("settings_body", app.active_kind as u8))
                     .max_height(body_h)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| settings_body(app, ui, app.active_kind, palette));
+                    .show(ui, |ui| settings_body(app, ui, app.active_kind, palette, tr));
             });
         },
     );
 }
 
-fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette) {
+fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette, tr: Tr) {
     ui.set_width(ui.available_width());
     match kind {
         Kind::Video => {
-            section(ui, palette, "封装格式");
+            section(ui, palette, tr.sec_container());
             let containers = Container::ALL;
-            let labels: Vec<&str> = containers.iter().map(|v| v.label()).collect();
+            let labels: Vec<&str> = containers.iter().map(|v| tr.container(*v)).collect();
             let cur_c = containers
                 .iter()
                 .position(|c| *c == app.video.format.container)
@@ -574,9 +564,9 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
 
             if !matches!(app.video.format.container, Container::Gif) {
                 ui.add_space(14.0);
-                section(ui, palette, "视频编码");
+                section(ui, palette, tr.sec_vcodec());
                 let codecs = VideoCodec::ALL;
-                let labels: Vec<&str> = codecs.iter().map(|c| c.label()).collect();
+                let labels: Vec<&str> = codecs.iter().map(|c| tr.vcodec(*c)).collect();
                 let cur_v = codecs
                     .iter()
                     .position(|c| *c == app.video.format.codec)
@@ -590,21 +580,17 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
             ui.add_space(8.0);
             ui.label(body_small(
                 palette,
-                format!(
-                    "输出 {}，扩展名 .{}",
-                    app.video.format.label(),
-                    app.video.format.extension()
-                ),
+                tr.output_summary(&app.video.format.label(), app.video.format.extension()),
             ));
 
             if app.video.format.uses_preset() {
                 ui.add_space(16.0);
-                section(ui, palette, "编码速度预设");
+                section(ui, palette, tr.sec_preset());
                 let mut preset_idx = EncodePreset::ALL
                     .iter()
                     .position(|p| *p == app.video.preset)
                     .unwrap_or(2);
-                let labels: Vec<&str> = EncodePreset::ALL.iter().map(|p| p.label()).collect();
+                let labels: Vec<&str> = EncodePreset::ALL.iter().map(|p| tr.encode_preset(*p)).collect();
                 if option_grid(ui, palette, "vpreset", &labels, &mut preset_idx, 4) {
                     app.video.preset = EncodePreset::ALL[preset_idx];
                 }
@@ -612,46 +598,37 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
 
             if app.video.format.uses_quality() {
                 ui.add_space(16.0);
-                quality_slider(ui, palette, &mut app.video.quality, 16.0, 32.0, "画质 CRF");
+                quality_slider(ui, palette, &mut app.video.quality, 16.0, 32.0, tr.sec_crf(), tr.crf_hint());
             } else if matches!(app.video.format.codec, VideoCodec::Copy) {
                 ui.add_space(12.0);
-                ui.label(body_small(
-                    palette,
-                    "流复制直接重封装视频流，零画质损失且极速完成。",
-                ));
+                ui.label(body_small(palette, tr.copy_hint()));
             } else if matches!(app.video.format.container, Container::Gif) {
                 ui.add_space(12.0);
-                ui.label(body_small(
-                    palette,
-                    "自动生成自适应调色板（palettegen），画质清晰无噪点。",
-                ));
+                ui.label(body_small(palette, tr.gif_hint()));
             } else {
                 ui.add_space(12.0);
-                ui.label(body_small(
-                    palette,
-                    "ProRes 422 HQ 为固定高质量中间编码，无需质量参数。",
-                ));
+                ui.label(body_small(palette, tr.prores_hint()));
             }
 
             if !matches!(app.video.format.codec, VideoCodec::Copy) {
                 ui.add_space(16.0);
-                section(ui, palette, "分辨率");
+                section(ui, palette, tr.sec_resolution());
                 let mut resolution = Resolution::ALL
                     .iter()
                     .position(|v| *v == app.video.resolution)
                     .unwrap_or(0);
-                let labels: Vec<&str> = Resolution::ALL.iter().map(|v| v.label()).collect();
+                let labels: Vec<&str> = Resolution::ALL.iter().map(|v| tr.resolution(*v)).collect();
                 if option_grid(ui, palette, "vres", &labels, &mut resolution, 3) {
                     app.video.resolution = Resolution::ALL[resolution];
                 }
 
                 ui.add_space(16.0);
-                section(ui, palette, "帧率");
+                section(ui, palette, tr.sec_fps());
                 let mut fps = FrameRate::ALL
                     .iter()
                     .position(|v| *v == app.video.fps)
                     .unwrap_or(0);
-                let labels: Vec<&str> = FrameRate::ALL.iter().map(|v| v.label()).collect();
+                let labels: Vec<&str> = FrameRate::ALL.iter().map(|v| tr.fps(*v)).collect();
                 if option_grid(ui, palette, "vfps", &labels, &mut fps, 5) {
                     app.video.fps = FrameRate::ALL[fps];
                 }
@@ -659,12 +636,12 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
 
             if !matches!(app.video.format.container, Container::Gif) {
                 ui.add_space(16.0);
-                section(ui, palette, "音轨处理");
+                section(ui, palette, tr.sec_audio_track());
                 let mut track = AudioTrack::ALL
                     .iter()
                     .position(|v| *v == app.video.audio)
                     .unwrap_or(0);
-                let labels: Vec<&str> = AudioTrack::ALL.iter().map(|v| v.label()).collect();
+                let labels: Vec<&str> = AudioTrack::ALL.iter().map(|v| tr.audio_track(*v)).collect();
                 if option_grid(ui, palette, "vaudio", &labels, &mut track, 3) {
                     app.video.audio = AudioTrack::ALL[track];
                 }
@@ -673,14 +650,14 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
             if app.video.format.supports_hardware() {
                 ui.add_space(12.0);
                 let mut hardware = app.video.hardware;
-                let desc = format!("当前后端：{}（可在「设置」切换）", app.settings.hw_accel.label());
-                if switch_row(ui, palette, "GPU 硬件加速", &desc, &mut hardware).changed() {
+                let desc = tr.gpu_accel_desc(app.settings.hw_accel);
+                if switch_row(ui, palette, tr.gpu_accel(), &desc, &mut hardware).changed() {
                     app.video.hardware = hardware;
                 }
             }
         }
         Kind::Audio => {
-            section(ui, palette, "输出格式");
+            section(ui, palette, tr.sec_format());
             let mut selected = AudioFormat::ALL
                 .iter()
                 .position(|f| *f == app.audio.format)
@@ -696,7 +673,7 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
             let bitrates = app.audio.format.bitrates();
             if !bitrates.is_empty() {
                 ui.add_space(16.0);
-                section(ui, palette, "码率");
+                section(ui, palette, tr.sec_bitrate());
                 let mut selected = bitrates
                     .iter()
                     .position(|v| *v == app.audio.bitrate)
@@ -708,47 +685,39 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
                 }
             } else {
                 ui.add_space(12.0);
-                ui.label(body_small(palette, "无损/可变码率格式，由编码器自动决定码率。"));
+                ui.label(body_small(palette, tr.lossless_audio_hint()));
             }
 
             ui.add_space(16.0);
-            section(ui, palette, "采样率");
+            section(ui, palette, tr.sec_sample_rate());
             let mut sr = SampleRate::ALL
                 .iter()
                 .position(|v| *v == app.audio.sample_rate)
                 .unwrap_or(0);
-            let labels: Vec<&str> = SampleRate::ALL.iter().map(|v| v.label()).collect();
+            let labels: Vec<&str> = SampleRate::ALL.iter().map(|v| tr.sample_rate(*v)).collect();
             if option_grid(ui, palette, "asr", &labels, &mut sr, 4) {
                 app.audio.sample_rate = SampleRate::ALL[sr];
             }
 
             ui.add_space(16.0);
-            section(ui, palette, "声道布局");
+            section(ui, palette, tr.sec_channels());
             let mut ch = AudioChannels::ALL
                 .iter()
                 .position(|v| *v == app.audio.channels)
                 .unwrap_or(1);
-            let labels: Vec<&str> = AudioChannels::ALL.iter().map(|v| v.label()).collect();
+            let labels: Vec<&str> = AudioChannels::ALL.iter().map(|v| tr.audio_channels(*v)).collect();
             if option_grid(ui, palette, "ach", &labels, &mut ch, 3) {
                 app.audio.channels = AudioChannels::ALL[ch];
             }
 
             ui.add_space(12.0);
             let mut norm = app.audio.normalize;
-            if switch_row(
-                ui,
-                palette,
-                "响度标准化",
-                "应用 EBU R128 loudnorm，均衡音量起伏",
-                &mut norm,
-            )
-            .changed()
-            {
+            if switch_row(ui, palette, tr.loudnorm_title(), tr.loudnorm_desc(), &mut norm).changed() {
                 app.audio.normalize = norm;
             }
         }
         Kind::Image => {
-            section(ui, palette, "输出格式");
+            section(ui, palette, tr.sec_format());
             let mut selected = ImageFormat::ALL
                 .iter()
                 .position(|f| *f == app.image.format)
@@ -760,20 +729,20 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
 
             if app.image.format.uses_quality() {
                 ui.add_space(16.0);
-                quality_slider(ui, palette, &mut app.image.quality, 1.0, 100.0, "压缩质量");
+                quality_slider(ui, palette, &mut app.image.quality, 1.0, 100.0, tr.sec_img_quality(), tr.quality_hint());
             } else {
                 ui.add_space(12.0);
-                ui.label(body_small(palette, "当前格式为无损或固定编码，无需质量滑块。"));
+                ui.label(body_small(palette, tr.lossless_img_hint()));
             }
 
             if !matches!(app.image.format, ImageFormat::Ico) {
                 ui.add_space(16.0);
-                section(ui, palette, "输出尺寸");
+                section(ui, palette, tr.sec_img_size());
                 let mut size = ImageSize::ALL
                     .iter()
                     .position(|v| *v == app.image.size)
                     .unwrap_or(0);
-                let labels: Vec<&str> = ImageSize::ALL.iter().map(|v| v.label()).collect();
+                let labels: Vec<&str> = ImageSize::ALL.iter().map(|v| tr.img_size(*v)).collect();
                 if option_grid(ui, palette, "isize", &labels, &mut size, 3) {
                     let picked = ImageSize::ALL[size];
                     if picked == ImageSize::Custom && app.image.size != ImageSize::Custom {
@@ -784,32 +753,24 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
 
                 if app.image.size == ImageSize::Custom {
                     ui.add_space(12.0);
-                    custom_size_fields(app, ui, palette);
+                    custom_size_fields(app, ui, palette, tr);
                 }
             }
 
             ui.add_space(16.0);
-            section(ui, palette, "旋转方向");
+            section(ui, palette, tr.sec_rotation());
             let mut rot = ImageRotation::ALL
                 .iter()
                 .position(|v| *v == app.image.rotation)
                 .unwrap_or(0);
-            let labels: Vec<&str> = ImageRotation::ALL.iter().map(|v| v.label()).collect();
+            let labels: Vec<&str> = ImageRotation::ALL.iter().map(|v| tr.img_rotation(*v)).collect();
             if option_grid(ui, palette, "irot", &labels, &mut rot, 2) {
                 app.image.rotation = ImageRotation::ALL[rot];
             }
 
             ui.add_space(12.0);
             let mut strip = app.image.strip_metadata;
-            if switch_row(
-                ui,
-                palette,
-                "清除 EXIF 元数据",
-                "移除拍摄设备与定位信息，保护隐私",
-                &mut strip,
-            )
-            .changed()
-            {
+            if switch_row(ui, palette, tr.strip_exif_title(), tr.strip_exif_desc(), &mut strip).changed() {
                 app.image.strip_metadata = strip;
             }
         }
@@ -817,8 +778,7 @@ fn settings_body(app: &mut App, ui: &mut egui::Ui, kind: Kind, palette: &Palette
     ui.add_space(8.0);
 }
 
-/// Pinned footer under the settings card: output folder quick picker.
-fn output_footer(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
+fn output_footer(app: &mut App, ui: &mut egui::Ui, palette: &Palette, tr: Tr) {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::click());
     let radius = shape::radius(shape::CARD);
@@ -837,9 +797,9 @@ fn output_footer(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
 
     let target = app.settings.output_dir.trim();
     let text = if target.is_empty() {
-        "输出到：与源文件同目录".to_owned()
+        tr.output_to_source().to_owned()
     } else {
-        format!("输出到：{}", shorten_path(target, 28))
+        tr.output_to_dir(&shorten_path(target, 28))
     };
     painter.text(
         pos2(rect.left() + 40.0, rect.center().y),
@@ -888,6 +848,7 @@ fn quality_slider(
     min: f32,
     max: f32,
     name: &str,
+    hint: &str,
 ) {
     ui.horizontal(|ui| {
         ui.label(label(palette, name));
@@ -904,22 +865,15 @@ fn quality_slider(
     expressive_slider(ui, palette, &mut as_float, min..=max, width);
     *value = as_float.round().clamp(min, max) as u8;
     ui.add_space(4.0);
-    ui.label(body_small(
-        palette,
-        if name.contains("CRF") {
-            "数值越小画质越高、体积越大（18–26 常用）"
-        } else {
-            "数值越高画质越好、体积越大"
-        },
-    ));
+    ui.label(body_small(palette, hint));
 }
 
-fn custom_size_fields(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
+fn custom_size_fields(app: &mut App, ui: &mut egui::Ui, palette: &Palette, tr: Tr) {
     let field_width = ((ui.available_width() - 8.0) / 2.0).max(110.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         ui.vertical(|ui| {
-            ui.label(body_small(palette, "宽度 px"));
+            ui.label(body_small(palette, tr.width_px()));
             ui.add_space(4.0);
             let response = text_field(
                 ui,
@@ -936,7 +890,7 @@ fn custom_size_fields(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             }
         });
         ui.vertical(|ui| {
-            ui.label(body_small(palette, "高度 px"));
+            ui.label(body_small(palette, tr.height_px()));
             ui.add_space(4.0);
             let response = text_field(
                 ui,
@@ -956,19 +910,16 @@ fn custom_size_fields(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     ui.add_space(4.0);
     ui.label(body_small(
         palette,
-        format!(
-            "将缩放到 {} × {}（16–8192，自动对齐偶数）",
-            app.image.custom_width, app.image.custom_height
-        ),
+        tr.custom_scale_hint(app.image.custom_width, app.image.custom_height),
     ));
 }
 
 // ------------------------------------------------------------------ queue --
 
-/// The task queue page.
 pub fn queue_page(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette.clone();
-    page_header(ui, &palette, Page::Queue);
+    let tr = app.tr();
+    page_header(ui, &palette, Page::Queue, tr);
 
     let pending = app.pending_jobs();
     let done = app
@@ -978,12 +929,9 @@ pub fn queue_page(app: &mut App, ui: &mut egui::Ui) {
         .count();
 
     ui.horizontal(|ui| {
-        ui.label(body_small(
-            &palette,
-            format!("{} 进行中 · {} 已完成 · 共 {} 个", pending, done, app.jobs.len()),
-        ));
+        ui.label(body_small(&palette, tr.queue_summary(pending, done, app.jobs.len())));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui::text_button(ui, &palette, "清空已完成").clicked() {
+            if ui::text_button(ui, &palette, tr.clear_finished()).clicked() {
                 app.clear_finished();
             }
         });
@@ -1005,14 +953,14 @@ pub fn queue_page(app: &mut App, ui: &mut egui::Ui) {
                 );
                 ui.add_space(12.0);
                 ui.label(
-                    egui::RichText::new("任务队列为空")
+                    egui::RichText::new(tr.queue_empty_title())
                         .font(font_bold(16.0))
                         .color(palette.on_surface),
                 );
                 ui.add_space(4.0);
-                ui.label(body_small(&palette, "前往「格式转换」拖入任意媒体文件并点击开始转换。"));
+                ui.label(body_small(&palette, tr.queue_empty_desc()));
                 ui.add_space(12.0);
-                if ui::tonal_button(ui, &palette, "去添加文件").clicked() {
+                if ui::tonal_button(ui, &palette, tr.go_add_files()).clicked() {
                     app.go(Page::Convert);
                 }
                 ui.add_space(48.0);
@@ -1090,26 +1038,20 @@ pub fn queue_page(app: &mut App, ui: &mut egui::Ui) {
                         JobStatus::Failed => StatusTone::Error,
                         JobStatus::Canceled => StatusTone::Neutral,
                     };
-                    let status_text = if job.status == JobStatus::Running {
-                        format!("转换中 {:.0}%", job.percent * 100.0)
-                    } else {
-                        job.status.label().to_owned()
+                    let status_text = match job.status {
+                        JobStatus::Queued => tr.status_queued().to_owned(),
+                        JobStatus::Running => tr.status_running_pct(job.percent),
+                        JobStatus::Done => tr.status_done().to_owned(),
+                        JobStatus::Failed => tr.status_failed().to_owned(),
+                        JobStatus::Canceled => tr.status_canceled().to_owned(),
                     };
+                    let eta_str = job.eta.map(ui::human_duration);
                     let detail = match job.status {
-                        JobStatus::Running => {
-                            let mut parts = Vec::new();
-                            if !job.speed.is_empty() {
-                                parts.push(format!("速度 {}", job.speed));
-                            }
-                            if let Some(eta) = job.eta {
-                                parts.push(format!("剩余 {}", ui::human_duration(eta)));
-                            }
-                            parts.join(" · ")
-                        }
-                        JobStatus::Done => format!("已输出至 {}", job.spec.output.display()),
+                        JobStatus::Running => tr.detail_speed_eta(&job.speed, eta_str.as_deref()),
+                        JobStatus::Done => tr.detail_done(&job.spec.output.display().to_string()),
                         JobStatus::Failed => friendly_error(job.error.as_deref().unwrap_or("")),
-                        JobStatus::Canceled => "任务已取消".to_owned(),
-                        JobStatus::Queued => "等待空闲编码槽位".to_owned(),
+                        JobStatus::Canceled => tr.detail_canceled().to_owned(),
+                        JobStatus::Queued => tr.detail_queued().to_owned(),
                     };
                     let percent = job.percent;
                     let name = job.name();
@@ -1190,28 +1132,7 @@ pub fn queue_page(app: &mut App, ui: &mut egui::Ui) {
 fn friendly_error(raw: &str) -> String {
     let text = raw.trim();
     if text.is_empty() {
-        return "转换失败，请检查输入文件或编码参数".to_owned();
-    }
-    let lower = text.to_lowercase();
-    let mapped = if lower.contains("invalid data found") {
-        Some("文件无法识别，可能不是有效的媒体文件")
-    } else if lower.contains("moov atom not found") {
-        Some("视频文件不完整，缺少索引信息")
-    } else if lower.contains("no such file or directory") {
-        Some("找不到源文件，可能已被移动或删除")
-    } else if lower.contains("permission denied") || lower.contains("access is denied") {
-        Some("没有读写权限，请更换输出目录")
-    } else if lower.contains("already exists") {
-        Some("输出文件已存在，且未允许覆盖")
-    } else if lower.contains("unknown encoder") {
-        Some("当前 ffmpeg 不支持所选编码器")
-    } else if lower.contains("conversion failed") {
-        Some("编码失败，请尝试调整格式或关闭硬件加速")
-    } else {
-        None
-    };
-    if let Some(message) = mapped {
-        return message.to_owned();
+        return "FFmpeg conversion failed".to_owned();
     }
     let last = text.lines().last().unwrap_or(text).trim();
     if last.chars().count() > 120 {
@@ -1223,10 +1144,10 @@ fn friendly_error(raw: &str) -> String {
 
 // --------------------------------------------------------------- settings --
 
-/// Enriched Material Design 3 preferences page.
 pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette.clone();
-    page_header(ui, &palette, Page::Settings);
+    let tr = app.tr();
+    page_header(ui, &palette, Page::Settings, tr);
     let ctx = ui.ctx().clone();
     let max_w = 780.0_f32.min(ui.available_width());
 
@@ -1238,10 +1159,95 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
             let mut dirty = false;
             let mut recheck = false;
 
-            // 1. Engine -----------------------------------------------------
+            // 1. Appearance & Language (top for quick 5-UN-language switching!)
             plain_card(ui, &palette, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(title_small(&palette, "转码引擎"));
+                ui.label(title_small(&palette, tr.card_appearance()));
+                ui.add_space(12.0);
+
+                ui.label(label(&palette, tr.language_lbl()));
+                ui.add_space(6.0);
+                let lang_labels: Vec<String> = Lang::ALL.iter().map(|l| l.label().to_owned()).collect();
+                let mut lang_idx = Lang::ALL
+                    .iter()
+                    .position(|l| *l == app.settings.lang)
+                    .unwrap_or(0);
+                if connected_button_group(
+                    ui,
+                    &palette,
+                    Id::new("fm-lang-group"),
+                    &lang_labels,
+                    &mut lang_idx,
+                    app.settings.motion,
+                ) {
+                    app.settings.lang = Lang::ALL[lang_idx];
+                    dirty = true;
+                }
+
+                ui.add_space(14.0);
+                ui.label(label(&palette, tr.seed_lbl()));
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (idx, (_, rgb)) in SEEDS.iter().enumerate() {
+                        let selected = app.settings.seed == *rgb;
+                        if seed_chip(ui, &palette, tr.seed_name(idx), seed_swatch(*rgb), selected)
+                            .clicked()
+                        {
+                            app.settings.seed = *rgb;
+                            dirty = true;
+                            app.refresh_palette(&ctx);
+                        }
+                    }
+                });
+
+                ui.add_space(14.0);
+                let mut dark = app.settings.dark;
+                if switch_row(ui, &palette, tr.dark_mode_title(), tr.dark_mode_desc(), &mut dark)
+                    .changed()
+                {
+                    app.settings.dark = dark;
+                    dirty = true;
+                    app.refresh_palette(&ctx);
+                }
+
+                ui.add_space(14.0);
+                ui.label(label(&palette, tr.motion_lbl()));
+                ui.add_space(6.0);
+                let mot_labels: Vec<String> =
+                    MotionProfile::ALL.iter().map(|m| tr.motion(*m).to_owned()).collect();
+                let mut mot_idx = MotionProfile::ALL
+                    .iter()
+                    .position(|m| *m == app.settings.motion)
+                    .unwrap_or(0);
+                if connected_button_group(
+                    ui,
+                    &palette,
+                    Id::new("fm-motion-prof"),
+                    &mot_labels,
+                    &mut mot_idx,
+                    app.settings.motion,
+                ) {
+                    app.settings.motion = MotionProfile::ALL[mot_idx];
+                    app.settings.expressive = app.settings.motion == MotionProfile::Expressive;
+                    dirty = true;
+                }
+
+                ui.add_space(12.0);
+                let mut splash = app.settings.show_splash;
+                if switch_row(ui, &palette, tr.splash_title(), tr.splash_desc(), &mut splash)
+                    .changed()
+                {
+                    app.settings.show_splash = splash;
+                    dirty = true;
+                }
+            });
+
+            ui.add_space(16.0);
+
+            // 2. Engine -----------------------------------------------------
+            plain_card(ui, &palette, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(title_small(&palette, tr.card_engine()));
                 ui.add_space(12.0);
 
                 ui.horizontal_wrapped(|ui| {
@@ -1250,29 +1256,29 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                     status_pill(
                         ui,
                         &palette,
-                        if ff_ready { "ffmpeg 就绪" } else { "未找到 ffmpeg" },
+                        if ff_ready { tr.ffmpeg_ok() } else { tr.ffmpeg_err() },
                         if ff_ready { StatusTone::Success } else { StatusTone::Error },
                     );
                     ui.add_space(6.0);
                     status_pill(
                         ui,
                         &palette,
-                        if fp_ready { "ffprobe 就绪" } else { "缺少 ffprobe" },
+                        if fp_ready { tr.ffprobe_ok() } else { tr.ffprobe_err() },
                         if fp_ready { StatusTone::Success } else { StatusTone::Neutral },
                     );
                     ui.add_space(8.0);
                     let version = app
                         .ffmpeg_version
                         .clone()
-                        .unwrap_or_else(|| "正在检测版本…".to_owned());
+                        .unwrap_or_else(|| tr.version_probing().to_owned());
                     ui.add(egui::Label::new(body_small(&palette, version)).truncate());
                 });
 
                 ui.add_space(14.0);
-                ui.label(label(&palette, "ffmpeg 可执行文件路径"));
+                ui.label(label(&palette, tr.ffmpeg_path_lbl()));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    let w = (ui.available_width() - 104.0).max(160.0);
+                    let w = (ui.available_width() - 120.0).max(160.0);
                     if text_field(
                         ui,
                         &palette,
@@ -1286,7 +1292,7 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                         dirty = true;
                         recheck = true;
                     }
-                    if ui::tonal_button(ui, &palette, "自动检测").clicked() {
+                    if ui::tonal_button(ui, &palette, tr.auto_detect()).clicked() {
                         app.settings.detect();
                         dirty = true;
                         recheck = true;
@@ -1294,7 +1300,7 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 });
 
                 ui.add_space(12.0);
-                ui.label(label(&palette, "ffprobe 可执行文件路径"));
+                ui.label(label(&palette, tr.ffprobe_path_lbl()));
                 ui.add_space(6.0);
                 let fp_w = ui.available_width().max(160.0);
                 if text_field(
@@ -1312,9 +1318,10 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 }
 
                 ui.add_space(16.0);
-                ui.label(label(&palette, "硬件编码后端偏好"));
+                ui.label(label(&palette, tr.hw_pref_lbl()));
                 ui.add_space(6.0);
-                let hw_labels: Vec<String> = HwAccel::ALL.iter().map(|h| h.label().to_owned()).collect();
+                let hw_labels: Vec<String> =
+                    HwAccel::ALL.iter().map(|h| tr.hw_accel(*h).to_owned()).collect();
                 let mut hw_idx = HwAccel::ALL
                     .iter()
                     .position(|h| *h == app.settings.hw_accel)
@@ -1332,7 +1339,7 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 }
 
                 ui.add_space(14.0);
-                ui.label(label(&palette, "自定义附加 FFmpeg 参数（可选）"));
+                ui.label(label(&palette, tr.extra_args_lbl()));
                 ui.add_space(6.0);
                 let extra_w = ui.available_width().max(160.0);
                 if text_field(
@@ -1340,7 +1347,7 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                     &palette,
                     Id::new("fm-extra-args"),
                     &mut app.settings.extra_args,
-                    "例如：-threads 4 -loglevel warning",
+                    "-threads 4 -loglevel warning",
                     extra_w,
                 )
                 .changed()
@@ -1351,24 +1358,24 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
 
             ui.add_space(16.0);
 
-            // 2. Output & Naming --------------------------------------------
+            // 3. Output & Naming --------------------------------------------
             plain_card(ui, &palette, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(title_small(&palette, "输出与文件命名"));
+                ui.label(title_small(&palette, tr.card_output()));
                 ui.add_space(12.0);
 
-                ui.label(label(&palette, "默认输出目录"));
+                ui.label(label(&palette, tr.default_out_lbl()));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     let has_dir = !app.settings.output_dir.trim().is_empty();
-                    let btn_space = if has_dir { 132.0 } else { 48.0 };
+                    let btn_space = if has_dir { 148.0 } else { 48.0 };
                     let w = (ui.available_width() - btn_space).max(160.0);
                     if path_field(
                         ui,
                         &palette,
                         Id::new("default_output"),
                         &mut app.settings.output_dir,
-                        "留空 = 与源文件同目录",
+                        tr.default_out_hint(),
                         w,
                     )
                     .changed()
@@ -1382,18 +1389,18 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                         app.settings.output_dir = folder.display().to_string();
                         dirty = true;
                     }
-                    if has_dir && ui::text_button(ui, &palette, "恢复同目录").clicked() {
+                    if has_dir && ui::text_button(ui, &palette, tr.reset_same_dir()).clicked() {
                         app.settings.output_dir.clear();
                         dirty = true;
                     }
                 });
 
                 ui.add_space(16.0);
-                ui.label(label(&palette, "输出文件命名模板"));
+                ui.label(label(&palette, tr.name_tpl_lbl()));
                 ui.add_space(6.0);
                 let tpl_labels: Vec<String> = FilenameTemplate::ALL
                     .iter()
-                    .map(|t| t.label().to_owned())
+                    .map(|t| tr.filename_template(*t).to_owned())
                     .collect();
                 let mut tpl_idx = FilenameTemplate::ALL
                     .iter()
@@ -1429,11 +1436,11 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 }
 
                 ui.add_space(16.0);
-                ui.label(label(&palette, "同名文件冲突策略"));
+                ui.label(label(&palette, tr.conflict_lbl()));
                 ui.add_space(6.0);
                 let pol_labels: Vec<String> = ConflictPolicy::ALL
                     .iter()
-                    .map(|p| p.label().to_owned())
+                    .map(|p| tr.conflict_policy(*p).to_owned())
                     .collect();
                 let mut pol_idx = ConflictPolicy::ALL
                     .iter()
@@ -1458,8 +1465,8 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 if switch_row(
                     ui,
                     &palette,
-                    "保留原始元数据",
-                    "保留媒体标题、封面与 EXIF 信息（图片页单独清除优先）",
+                    tr.preserve_meta_title(),
+                    tr.preserve_meta_desc(),
                     &mut preserve,
                 )
                 .changed()
@@ -1472,8 +1479,8 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 if switch_row(
                     ui,
                     &palette,
-                    "完成后自动定位文件",
-                    "任务成功完成后在资源管理器中选中输出文件",
+                    tr.reveal_done_title(),
+                    tr.reveal_done_desc(),
                     &mut open,
                 )
                 .changed()
@@ -1486,8 +1493,8 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 if switch_row(
                     ui,
                     &palette,
-                    "转换成功后删除源文件",
-                    "谨慎开启：仅当输出文件成功生成且路径不同时生效",
+                    tr.del_src_title(),
+                    tr.del_src_desc(),
                     &mut del_src,
                 )
                 .changed()
@@ -1499,14 +1506,14 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
 
             ui.add_space(16.0);
 
-            // 3. Performance & Queue ----------------------------------------
+            // 4. Performance & Queue ----------------------------------------
             plain_card(ui, &palette, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(title_small(&palette, "性能与队列"));
+                ui.label(title_small(&palette, tr.card_perf()));
                 ui.add_space(12.0);
 
                 ui.horizontal(|ui| {
-                    ui.label(label(&palette, "最大并发转码任务数"));
+                    ui.label(label(&palette, tr.concurrency_lbl()));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             egui::RichText::new(app.settings.concurrency.to_string())
@@ -1525,17 +1532,14 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                     dirty = true;
                 }
                 ui.add_space(4.0);
-                ui.label(body_small(
-                    &palette,
-                    "图片批量与 GPU 硬编可适当调高；CPU 软编 x265 / AV1 建议 1–2 个。",
-                ));
+                ui.label(body_small(&palette, tr.concurrency_hint()));
 
                 ui.add_space(16.0);
-                ui.label(label(&palette, "转码进程优先级"));
+                ui.label(label(&palette, tr.priority_lbl()));
                 ui.add_space(6.0);
                 let prio_labels: Vec<String> = ProcessPriority::ALL
                     .iter()
-                    .map(|p| p.label().to_owned())
+                    .map(|p| tr.priority(*p).to_owned())
                     .collect();
                 let mut prio_idx = ProcessPriority::ALL
                     .iter()
@@ -1558,8 +1562,8 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 if switch_row(
                     ui,
                     &palette,
-                    "开始转换后自动跳转到队列页",
-                    "方便实时查看转码进度与速度",
+                    tr.auto_queue_title(),
+                    tr.auto_queue_desc(),
                     &mut auto_q,
                 )
                 .changed()
@@ -1572,8 +1576,8 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
                 if switch_row(
                     ui,
                     &palette,
-                    "自动清理已完成任务",
-                    "任务成功完成后自动移出队列列表",
+                    tr.auto_clear_title(),
+                    tr.auto_clear_desc(),
                     &mut auto_clr,
                 )
                 .changed()
@@ -1585,118 +1589,37 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
 
             ui.add_space(16.0);
 
-            // 4. Appearance & Motion ----------------------------------------
-            plain_card(ui, &palette, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(title_small(&palette, "外观与动效"));
-                ui.add_space(12.0);
-
-                ui.label(label(&palette, "Material You 主题种子色"));
-                ui.add_space(8.0);
-                ui.horizontal_wrapped(|ui| {
-                    for (name, rgb) in SEEDS {
-                        let selected = app.settings.seed == rgb;
-                        if seed_chip(ui, &palette, name, seed_swatch(rgb), selected).clicked() {
-                            app.settings.seed = rgb;
-                            dirty = true;
-                            app.refresh_palette(&ctx);
-                        }
-                    }
-                });
-
-                ui.add_space(14.0);
-                let mut dark = app.settings.dark;
-                if switch_row(
-                    ui,
-                    &palette,
-                    "深色模式",
-                    "按 Material Design 3 深色语义角色完整映射",
-                    &mut dark,
-                )
-                .changed()
-                {
-                    app.settings.dark = dark;
-                    dirty = true;
-                    app.refresh_palette(&ctx);
-                }
-
-                ui.add_space(14.0);
-                ui.label(label(&palette, "弹簧动效方案"));
-                ui.add_space(6.0);
-                let mot_labels: Vec<String> = MotionProfile::ALL
-                    .iter()
-                    .map(|m| m.label().to_owned())
-                    .collect();
-                let mut mot_idx = MotionProfile::ALL
-                    .iter()
-                    .position(|m| *m == app.settings.motion)
-                    .unwrap_or(0);
-                if connected_button_group(
-                    ui,
-                    &palette,
-                    Id::new("fm-motion-prof"),
-                    &mot_labels,
-                    &mut mot_idx,
-                    app.settings.motion,
-                ) {
-                    app.settings.motion = MotionProfile::ALL[mot_idx];
-                    app.settings.expressive = app.settings.motion == MotionProfile::Expressive;
-                    dirty = true;
-                }
-
-                ui.add_space(12.0);
-                let mut splash = app.settings.show_splash;
-                if switch_row(
-                    ui,
-                    &palette,
-                    "启动时播放开场动画",
-                    "使用 M3 容器变换与多边形形变启动画面",
-                    &mut splash,
-                )
-                .changed()
-                {
-                    app.settings.show_splash = splash;
-                    dirty = true;
-                }
-            });
-
-            ui.add_space(16.0);
-
             // 5. About & Config Actions -------------------------------------
             plain_card(ui, &palette, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(title_small(&palette, "关于与配置"));
+                ui.label(title_small(&palette, tr.card_about()));
                 ui.add_space(8.0);
-                ui.label(body_small(
-                    &palette,
-                    "Formatmos 0.2.0 · Material Design 3 Expressive · Rust + egui/eframe · 本机 FFmpeg 引擎。",
-                ));
+                ui.label(body_small(&palette, tr.about_line1()));
                 ui.add_space(4.0);
-                ui.label(body_small(
-                    &palette,
-                    "所有媒体转码均在本地离线完成，不上传任何文件。",
-                ));
+                ui.label(body_small(&palette, tr.about_line2()));
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    if ui::tonal_button(ui, &palette, "打开配置目录").clicked()
+                    if ui::tonal_button(ui, &palette, tr.open_config_dir()).clicked()
                         && let Some(dir) = Settings::file().parent()
                     {
                         let _ = std::fs::create_dir_all(dir);
                         open_folder(dir);
                     }
                     ui.add_space(8.0);
-                    if ui::text_button(ui, &palette, "恢复默认设置").clicked() {
+                    if ui::text_button(ui, &palette, tr.reset_defaults()).clicked() {
                         let keep_ffmpeg = app.settings.ffmpeg.clone();
                         let keep_ffprobe = app.settings.ffprobe.clone();
+                        let keep_lang = app.settings.lang;
                         app.settings = Settings {
                             ffmpeg: keep_ffmpeg,
                             ffprobe: keep_ffprobe,
+                            lang: keep_lang,
                             ..Settings::default()
                         };
                         app.engine.set_concurrency(app.settings.concurrency);
                         app.refresh_palette(&ctx);
                         dirty = true;
-                        app.toast("已恢复默认设置（保留引擎路径）");
+                        app.toast(tr.toast_reset_done());
                     }
                 });
             });
@@ -1712,7 +1635,6 @@ pub fn settings_page(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
-/// Zero-border M3 seed chip: uses `secondary_container` + inner check dot when selected.
 fn seed_chip(
     ui: &mut egui::Ui,
     palette: &Palette,
@@ -1756,8 +1678,8 @@ fn seed_chip(
 
 // ------------------------------------------------------------------ shell --
 
-/// Engine status pill at the bottom of the expanded navigation rail.
 pub fn engine_footer(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
+    let tr = app.tr();
     let ready = app.settings.ffmpeg_ready();
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 36.0), Sense::click());
@@ -1774,7 +1696,7 @@ pub fn engine_footer(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     ui.painter().text(
         pos2(rect.left() + 30.0, rect.center().y),
         Align2::LEFT_CENTER,
-        if ready { "FFmpeg 引擎就绪" } else { "未检测到 FFmpeg" },
+        if ready { tr.engine_ready() } else { tr.engine_missing() },
         crate::fonts::regular(12.0),
         palette.on_surface_variant,
     );
@@ -1783,7 +1705,6 @@ pub fn engine_footer(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     }
 }
 
-/// Floating M3 snackbar at the bottom center of the window.
 pub fn toast(app: &mut App, ctx: &egui::Context) {
     let Some(toast) = &app.toast else { return };
     let palette = app.palette.clone();

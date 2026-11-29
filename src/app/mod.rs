@@ -187,11 +187,12 @@ impl eframe::App for App {
                                     }),
                             )
                             .show_inside(ui, |ui| {
+                                let tr = self.tr();
                                 match window_title_bar(
                                     ui,
                                     &palette,
                                     "Formatmos",
-                                    "智能格式转换工作台",
+                                    tr.app_subtitle(),
                                     self.settings.dark,
                                     is_maximized,
                                 ) {
@@ -216,25 +217,26 @@ impl eframe::App for App {
                             });
 
                         // 2. Responsive Navigation (Bottom Bar / Collapsed Rail / Expanded Rail)
+                        let tr = self.tr();
                         let staged_count = self.staged.len();
                         let pending_jobs = self.pending_jobs();
                         let nav_items = [
                             (
                                 state::Page::Convert,
                                 Icon::Compare,
-                                state::Page::Convert.nav_label(),
+                                state::Page::Convert.nav_label(tr),
                                 Some(staged_count),
                             ),
                             (
                                 state::Page::Queue,
                                 Icon::Queue,
-                                state::Page::Queue.nav_label(),
+                                state::Page::Queue.nav_label(tr),
                                 Some(pending_jobs),
                             ),
                             (
                                 state::Page::Settings,
                                 Icon::Settings,
-                                state::Page::Settings.nav_label(),
+                                state::Page::Settings.nav_label(tr),
                                 None,
                             ),
                         ];

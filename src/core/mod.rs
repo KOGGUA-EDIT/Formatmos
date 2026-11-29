@@ -1,10 +1,12 @@
 //! Core (non-UI) services: file kinds, presets, probing, jobs and settings.
 
+pub mod i18n;
 pub mod job;
 pub mod preset;
 pub mod probe;
 pub mod settings;
 
+pub use i18n::{Lang, Tr};
 pub use job::{Engine, EngineEvent, JobSpec};
 pub use preset::{
     AudioChannels, AudioFormat, AudioSettings, AudioTrack, Container, EncodePreset, FrameRate,
